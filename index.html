@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <meta name="app-version" content="2026.12.18.3">
+  <meta name="app-version" content="2026.12.18.4">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -875,22 +875,26 @@
       deferredInstallPrompt = null;
     });
 
-    // --- 4. Museum Venues Configuration & Persistent Kiosk Lock ---
+        // --- 4. Museum Venues Configuration & Persistent Kiosk Lock ---
+    // Οι κωδικοί των χώρων ΔΕΝ υπάρχουν στη σελίδα: ελέγχονται μόνο από το Google Apps Script.
+    const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbys_2SitFtvWBAbfK5ZjmLmxIfAerCTGNxybcmmufy9R1BwKCZYMf7fi-dzNagzRF2s/exec';
     const MUSEUM_STORAGE_KEY = 'activeMuseumSheet';
+    const TOKEN_STORAGE_KEY = 'activeMuseumToken';
     const UNLOCK_COOLDOWN_KEY = 'unlockCooldownUntil';
     const UNLOCK_REQUIRED_TAPS = 5;
     const UNLOCK_TAP_WINDOW_MS = 2500;
     const UNLOCK_AUTO_CLOSE_MS = 20000;
     const MAX_UNLOCK_FAILURES = 5;
     const UNLOCK_COOLDOWN_MS = 30000;
+    const VERIFY_TIMEOUT_MS = 15000;
 
     const museumsData = [
-      { name: "Μουσείο Μοντέρνας Τέχνης", code: "11547", sheet: "Momus1" },
-      { name: "Μουσείο Σύγχρονης Τέχνης", code: "12773", sheet: "Momus2" },
-      { name: "Μουσείο Φωτογραφίας Θεσσαλονίκης", code: "15744", sheet: "Momus3" },
-      { name: "Πειραματικό Κέντρο Τεχνών", code: "18145", sheet: "Momus4" },
-      { name: "Μουσείο Άλεξ Μυλωνά", code: "20145", sheet: "Momus5" },
-      { name: "Τέμενος Χαμζά Μπέη (Αλκαζάρ)", code: "17487", sheet: "Momus6" }
+      { name: "Μουσείο Μοντέρνας Τέχνης", sheet: "Momus1" },
+      { name: "Μουσείο Σύγχρονης Τέχνης", sheet: "Momus2" },
+      { name: "Μουσείο Φωτογραφίας Θεσσαλονίκης", sheet: "Momus3" },
+      { name: "Πειραματικό Κέντρο Τεχνών", sheet: "Momus4" },
+      { name: "Μουσείο Άλεξ Μυλωνά", sheet: "Momus5" },
+      { name: "Τέμενος Χαμζά Μπέη (Αλκαζάρ)", sheet: "Momus6" }
     ];
 
     const setupOverlay = document.getElementById('setupOverlay');
@@ -900,6 +904,7 @@
     const codeInputWrapper = document.getElementById('codeInputWrapper');
     const museumCodeInput = document.getElementById('museumCodeInput');
     const setupError = document.getElementById('setupError');
+    const btnSetupSubmit = document.getElementById('btnSetupSubmit');
     const btnSetupCancel = document.getElementById('btnSetupCancel');
     const btnResetDevice = document.getElementById('btnResetDevice');
     const btnRefreshApp = document.getElementById('btnRefreshApp');
@@ -926,6 +931,7 @@
     const activeMuseumLabel = document.getElementById('activeMuseumLabel');
 
     let activeMuseum = null;
+    let activeToken = null;
     let badgeTapCount = 0;
     let badgeTapResetTimer = null;
     let unlockInactivityTimer = null;
@@ -934,17 +940,17 @@
     let unlockCooldownUntil = 0;
     let resetConfirmArmed = false;
     let resetConfirmTimer = null;
+    let setupBusy = false;
+    let unlockBusy = false;
+    let unlockRequestId = 0;
 
-    // Εμφάνιση έκδοσης μόνο στην οθόνη ρυθμίσεων προσωπικού
     const appVersionMeta = document.querySelector('meta[name="app-version"]');
     if (appVersionLabel && appVersionMeta) {
       appVersionLabel.textContent = `Έκδοση: ${appVersionMeta.content}`;
     }
 
-    // Χάρτης αντιστοίχισης για O(1) αναζήτηση μουσείου
     const museumsBySheet = new Map(museumsData.map(m => [m.sheet, m]));
 
-    // Populate museum dropdown options in a single DOM insertion
     const museumFragment = document.createDocumentFragment();
     museumsData.forEach(museum => {
       const option = document.createElement('option');
@@ -956,7 +962,7 @@
 
     function triggerShake(el) {
       el.classList.remove('animate-shake');
-      void el.offsetWidth; // Force reflow to restart animation
+      void el.offsetWidth;
       el.classList.add('animate-shake');
     }
 
@@ -982,6 +988,19 @@
       unlockError.classList.add('hidden');
     }
 
+    function setButtonBusy(btn, busy, busyText, idleText) {
+      btn.disabled = busy;
+      btn.classList.toggle('opacity-60', busy);
+      btn.classList.toggle('cursor-not-allowed', busy);
+      btn.textContent = busy ? busyText : idleText;
+    }
+
+    function setSetupBusy(busy) {
+      setupBusy = busy;
+      museumSelect.disabled = busy;
+      setButtonBusy(btnSetupSubmit, busy, 'Έλεγχος...', 'Κλείδωμα & Είσοδος');
+    }
+
     function resetRefreshState() {
       refreshStatus.textContent = '';
       refreshStatus.classList.add('hidden');
@@ -996,6 +1015,44 @@
       btnResetDevice.className = 'w-full text-red-600 hover:bg-red-50 font-medium py-2.5 rounded-xl transition-colors text-xs';
     }
 
+    function saveLock(sheet, token) {
+      try {
+        localStorage.setItem(MUSEUM_STORAGE_KEY, sheet);
+        localStorage.setItem(TOKEN_STORAGE_KEY, token);
+        sessionStorage.removeItem(MUSEUM_STORAGE_KEY);
+      } catch (err) {
+        console.warn('localStorage unavailable:', err);
+      }
+    }
+
+    function clearLock() {
+      try {
+        localStorage.removeItem(MUSEUM_STORAGE_KEY);
+        localStorage.removeItem(TOKEN_STORAGE_KEY);
+        sessionStorage.removeItem(MUSEUM_STORAGE_KEY);
+      } catch (err) {
+        console.warn('Storage clear error:', err);
+      }
+    }
+
+    // Έλεγχος κωδικού στον server· επιστρέφει { result, token } ή { result: 'error', reason }
+    async function verifyMuseumCode(sheet, code) {
+      const formData = new FormData();
+      formData.append('action', 'verify');
+      formData.append('museum', sheet);
+      formData.append('code', code);
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), VERIFY_TIMEOUT_MS);
+      try {
+        const res = await fetch(SCRIPT_URL, { method: 'POST', body: formData, signal: controller.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     function resetUnlockInactivityTimer() {
       clearTimeout(unlockInactivityTimer);
       unlockInactivityTimer = setTimeout(() => {
@@ -1007,11 +1064,12 @@
       clearTimeout(unlockInactivityTimer);
       clearTimeout(unlockClosingTimer);
       unlockClosingTimer = null;
+      unlockRequestId += 1; // ακυρώνει τυχόν εκκρεμή έλεγχο
+      unlockBusy = false;
       unlockModal.classList.add('hidden');
       unlockCodeInput.value = '';
       clearUnlockError();
-      btnUnlockSubmit.disabled = false;
-      btnUnlockSubmit.classList.remove('opacity-60', 'cursor-not-allowed');
+      setButtonBusy(btnUnlockSubmit, false, '', 'Ξεκλείδωμα');
     }
 
     function openUnlockModal() {
@@ -1024,45 +1082,44 @@
       unlockCodeInput.type = 'password';
       unlockEyeShow.classList.remove('hidden');
       unlockEyeHide.classList.add('hidden');
-      btnUnlockSubmit.disabled = false;
-      btnUnlockSubmit.classList.remove('opacity-60', 'cursor-not-allowed');
+      setButtonBusy(btnUnlockSubmit, false, '', 'Ξεκλείδωμα');
       unlockModal.classList.remove('hidden');
       resetUnlockInactivityTimer();
       setTimeout(() => unlockCodeInput.focus(), 50);
     }
 
-    function activateMuseum(museum) {
+    function activateMuseum(museum, token) {
       activeMuseum = museum;
+      activeToken = token;
       badgeTapCount = 0;
       clearTimeout(badgeTapResetTimer);
       disarmResetConfirm();
       resetRefreshState();
       closeUnlockModal();
-      // Μόνιμη αποθήκευση στο localStorage ώστε να αντέχει σε refresh και επανεκκινήσεις
-      try {
-        localStorage.setItem(MUSEUM_STORAGE_KEY, museum.sheet);
-        sessionStorage.removeItem(MUSEUM_STORAGE_KEY);
-      } catch (err) {
-        console.warn('localStorage unavailable:', err);
-      }
+      saveLock(museum.sheet, token);
       activeMuseumLabel.textContent = museum.name;
       setupOverlay.classList.add('hidden');
       checkinApp.classList.remove('hidden');
       clearSetupError();
     }
 
-    function openSetupOverlay(allowCancel = false) {
+    function openSetupOverlay(allowCancel = false, preselectSheet = '') {
       closeUnlockModal();
       clearSetupError();
       disarmResetConfirm();
       resetRefreshState();
+      setSetupBusy(false);
       museumSelect.value = '';
       museumCodeInput.value = '';
       museumCodeInput.type = 'password';
       eyeIconShow.classList.remove('hidden');
       eyeIconHide.classList.add('hidden');
       codeSection.classList.add('hidden');
-      if (allowCancel && activeMuseum) {
+      if (preselectSheet && museumsBySheet.has(preselectSheet)) {
+        museumSelect.value = preselectSheet;
+        codeSection.classList.remove('hidden');
+      }
+      if (allowCancel && activeMuseum && activeToken) {
         btnSetupCancel.classList.remove('hidden');
         btnResetDevice.classList.remove('hidden');
       } else {
@@ -1109,7 +1166,6 @@
       }
     });
 
-    // Reveal the code input immediately after a museum is chosen
     museumSelect.addEventListener('change', () => {
       clearSetupError();
       museumCodeInput.value = '';
@@ -1121,7 +1177,6 @@
       }
     });
 
-    // Toggle PIN visibility in Setup
     toggleCodeVisibility.addEventListener('click', () => {
       const isHidden = museumCodeInput.type === 'password';
       museumCodeInput.type = isHidden ? 'text' : 'password';
@@ -1130,14 +1185,14 @@
       museumCodeInput.focus();
     });
 
-    // Clear error as user types in Setup
     museumCodeInput.addEventListener('input', clearSetupError);
 
-    // Validate selected museum and unique PIN code, then lock persistently
-    setupForm.addEventListener('submit', (event) => {
+    // Έλεγχος κωδικού στον server και μόνιμο κλείδωμα της συσκευής
+    setupForm.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const selectedSheet = museumSelect.value;
+      if (setupBusy) return;
 
+      const selectedSheet = museumSelect.value;
       if (!selectedSheet) {
         showSetupError('Παρακαλώ επιλέξτε πρώτα Μουσείο ή χώρο.');
         museumSelect.focus();
@@ -1147,25 +1202,47 @@
       const matchedMuseum = museumsBySheet.get(selectedSheet);
       const enteredCode = museumCodeInput.value.trim();
 
+      if (!matchedMuseum) {
+        showSetupError('Μη έγκυρος χώρος.');
+        return;
+      }
+
       if (!enteredCode) {
         showSetupError('Παρακαλώ εισάγετε τον κωδικό πρόσβασης.');
         museumCodeInput.focus();
         return;
       }
 
-      if (!matchedMuseum || enteredCode !== matchedMuseum.code) {
-        showSetupError('Λάθος κωδικός για τον επιλεγμένο χώρο. Δοκιμάστε ξανά.');
-        museumCodeInput.value = '';
-        museumCodeInput.focus();
+      setSetupBusy(true);
+      let data = null;
+      try {
+        data = await verifyMuseumCode(selectedSheet, enteredCode);
+      } catch (err) {
+        console.warn('Verify failed:', err);
+        setSetupBusy(false);
+        showSetupError('Δεν ήταν δυνατή η σύνδεση. Ελέγξτε το Wi-Fi και δοκιμάστε ξανά.');
+        return;
+      }
+      setSetupBusy(false);
+
+      if (data && data.result === 'success' && data.token) {
+        activateMuseum(matchedMuseum, data.token);
         return;
       }
 
-      activateMuseum(matchedMuseum);
+      museumCodeInput.value = '';
+      if (data && data.reason === 'locked') {
+        showSetupError('Πολλές λάθος προσπάθειες για αυτόν τον χώρο. Δοκιμάστε ξανά σε 1 ώρα.');
+      } else if (data && data.reason === 'wrong_code') {
+        showSetupError('Λάθος κωδικός για τον επιλεγμένο χώρο. Δοκιμάστε ξανά.');
+      } else {
+        showSetupError('Σφάλμα διακομιστή. Ελέγξτε τις ρυθμίσεις του Apps Script.');
+      }
+      museumCodeInput.focus();
     });
 
-    // Cancel back to current locked museum
     btnSetupCancel.addEventListener('click', () => {
-      if (activeMuseum) {
+      if (activeMuseum && activeToken) {
         disarmResetConfirm();
         resetRefreshState();
         setupOverlay.classList.add('hidden');
@@ -1173,7 +1250,6 @@
       }
     });
 
-    // Two-step inline confirmation for unassigning the device (only reachable after PIN unlock)
     btnResetDevice.addEventListener('click', () => {
       if (!resetConfirmArmed) {
         resetConfirmArmed = true;
@@ -1185,16 +1261,12 @@
       }
       disarmResetConfirm();
       activeMuseum = null;
-      try {
-        localStorage.removeItem(MUSEUM_STORAGE_KEY);
-        sessionStorage.removeItem(MUSEUM_STORAGE_KEY);
-      } catch (err) {
-        console.warn('Storage clear error:', err);
-      }
+      activeToken = null;
+      clearLock();
       openSetupOverlay(false);
     });
 
-    // Hidden staff trigger: 5 rapid taps on the museum name badge (no visible button or hover hint)
+    // Κρυφό ξεκλείδωμα προσωπικού: 5 γρήγορα πατήματα στο όνομα του μουσείου
     museumBadge.addEventListener('contextmenu', (e) => e.preventDefault());
     museumBadge.addEventListener('click', () => {
       if (!activeMuseum || !setupOverlay.classList.contains('hidden') || !unlockModal.classList.contains('hidden')) {
@@ -1215,7 +1287,6 @@
       }, UNLOCK_TAP_WINDOW_MS);
     });
 
-    // Toggle PIN visibility in Unlock Modal
     toggleUnlockVisibility.addEventListener('click', () => {
       const isHidden = unlockCodeInput.type === 'password';
       unlockCodeInput.type = isHidden ? 'text' : 'password';
@@ -1242,16 +1313,16 @@
 
     ['input', 'pointerdown', 'keydown'].forEach(evtName => {
       unlockModal.addEventListener(evtName, () => {
-        if (!unlockModal.classList.contains('hidden') && !unlockClosingTimer) {
+        if (!unlockModal.classList.contains('hidden') && !unlockClosingTimer && !unlockBusy) {
           resetUnlockInactivityTimer();
         }
       }, { passive: true });
     });
 
-    // Verify current museum's PIN before exposing the setup screen
-    unlockForm.addEventListener('submit', (event) => {
+    // Έλεγχος κωδικού τρέχοντος χώρου στον server πριν ανοίξουν οι ρυθμίσεις
+    unlockForm.addEventListener('submit', async (event) => {
       event.preventDefault();
-      if (!activeMuseum || unlockClosingTimer) return;
+      if (!activeMuseum || unlockClosingTimer || unlockBusy) return;
       if (Date.now() < unlockCooldownUntil) {
         closeUnlockModal();
         return;
@@ -1264,42 +1335,75 @@
         return;
       }
 
-      if (enteredCode !== activeMuseum.code) {
-        failedUnlockAttempts += 1;
-        if (failedUnlockAttempts >= MAX_UNLOCK_FAILURES) {
-          unlockCooldownUntil = Date.now() + UNLOCK_COOLDOWN_MS;
-          try {
-            localStorage.setItem(UNLOCK_COOLDOWN_KEY, String(unlockCooldownUntil));
-          } catch (err) {
-            console.warn('localStorage unavailable:', err);
-          }
-          failedUnlockAttempts = 0;
-          unlockCodeInput.value = '';
-          btnUnlockSubmit.disabled = true;
-          btnUnlockSubmit.classList.add('opacity-60', 'cursor-not-allowed');
-          clearTimeout(unlockInactivityTimer);
-          showUnlockError('Πολλές προσπάθειες. Προσωρινό κλείδωμα για 30 δευτερόλεπτα.');
-          unlockClosingTimer = setTimeout(closeUnlockModal, 1500);
-          return;
+      unlockBusy = true;
+      const requestId = ++unlockRequestId;
+      clearTimeout(unlockInactivityTimer);
+      setButtonBusy(btnUnlockSubmit, true, 'Έλεγχος...', 'Ξεκλείδωμα');
+
+      let data = null;
+      try {
+        data = await verifyMuseumCode(activeMuseum.sheet, enteredCode);
+      } catch (err) {
+        if (requestId !== unlockRequestId) return;
+        unlockBusy = false;
+        setButtonBusy(btnUnlockSubmit, false, '', 'Ξεκλείδωμα');
+        showUnlockError('Δεν ήταν δυνατή η σύνδεση. Ελέγξτε το Wi-Fi.');
+        resetUnlockInactivityTimer();
+        return;
+      }
+      if (requestId !== unlockRequestId) return; // το παράθυρο έκλεισε στο μεταξύ
+      unlockBusy = false;
+      setButtonBusy(btnUnlockSubmit, false, '', 'Ξεκλείδωμα');
+
+      if (data && data.result === 'success' && data.token) {
+        failedUnlockAttempts = 0;
+        unlockCooldownUntil = 0;
+        try {
+          localStorage.removeItem(UNLOCK_COOLDOWN_KEY);
+        } catch (err) {
+          console.warn('localStorage unavailable:', err);
         }
-        showUnlockError('Λάθος κωδικός πρόσβασης.');
-        unlockCodeInput.value = '';
-        unlockCodeInput.focus();
+        activeToken = data.token;
+        saveLock(activeMuseum.sheet, data.token);
+        openSetupOverlay(true);
         return;
       }
 
-      // Επιτυχής ταυτοποίηση προσωπικού
-      failedUnlockAttempts = 0;
-      unlockCooldownUntil = 0;
-      try {
-        localStorage.removeItem(UNLOCK_COOLDOWN_KEY);
-      } catch (err) {
-        console.warn('localStorage unavailable:', err);
+      unlockCodeInput.value = '';
+
+      if (data && data.reason === 'locked') {
+        showUnlockError('Πολλές λάθος προσπάθειες για αυτόν τον χώρο. Δοκιμάστε ξανά σε 1 ώρα.');
+        resetUnlockInactivityTimer();
+        return;
       }
-      openSetupOverlay(true);
+
+      if (!data || data.reason !== 'wrong_code') {
+        showUnlockError('Σφάλμα διακομιστή. Δοκιμάστε ξανά.');
+        resetUnlockInactivityTimer();
+        return;
+      }
+
+      failedUnlockAttempts += 1;
+      if (failedUnlockAttempts >= MAX_UNLOCK_FAILURES) {
+        unlockCooldownUntil = Date.now() + UNLOCK_COOLDOWN_MS;
+        try {
+          localStorage.setItem(UNLOCK_COOLDOWN_KEY, String(unlockCooldownUntil));
+        } catch (err) {
+          console.warn('localStorage unavailable:', err);
+        }
+        failedUnlockAttempts = 0;
+        setButtonBusy(btnUnlockSubmit, true, 'Ξεκλείδωμα', 'Ξεκλείδωμα');
+        showUnlockError('Πολλές προσπάθειες. Προσωρινό κλείδωμα για 30 δευτερόλεπτα.');
+        unlockClosingTimer = setTimeout(closeUnlockModal, 1500);
+        return;
+      }
+
+      showUnlockError('Λάθος κωδικός πρόσβασης.');
+      unlockCodeInput.focus();
+      resetUnlockInactivityTimer();
     });
 
-    // Restore cooldown and locked venue persistently from localStorage (survives refresh & restarts)
+    // Επαναφορά κλειδώματος από το localStorage (αντέχει σε refresh & επανεκκινήσεις)
     try {
       const savedCooldown = parseInt(localStorage.getItem(UNLOCK_COOLDOWN_KEY) || '0', 10);
       if (!Number.isNaN(savedCooldown) && savedCooldown > Date.now()) {
@@ -1309,52 +1413,77 @@
       }
 
       const savedSheet = localStorage.getItem(MUSEUM_STORAGE_KEY);
+      const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
       const restoredMuseum = savedSheet ? museumsBySheet.get(savedSheet) : null;
-      if (restoredMuseum) {
-        activateMuseum(restoredMuseum);
+
+      if (restoredMuseum && savedToken) {
+        activateMuseum(restoredMuseum, savedToken);
       } else {
-        if (savedSheet) localStorage.removeItem(MUSEUM_STORAGE_KEY);
-        openSetupOverlay(false);
+        // Π.χ. πρώτη εκκίνηση μετά την αναβάθμιση: ο χώρος προεπιλέγεται, ζητείται μόνο ο κωδικός
+        if (savedSheet && !restoredMuseum) localStorage.removeItem(MUSEUM_STORAGE_KEY);
+        openSetupOverlay(false, restoredMuseum ? restoredMuseum.sheet : '');
       }
     } catch (err) {
       openSetupOverlay(false);
     }
 
-    // Form Submission Logic (Instant UI + Reliable Google Sheets Sync)
-    const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbys_2SitFtvWBAbfK5ZjmLmxIfAerCTGNxybcmmufy9R1BwKCZYMf7fi-dzNagzRF2s/exec';
+    // Αναγνώριση χώρας (ελληνικά ή αγγλικά, με ή χωρίς τόνους) → επίσημο αγγλικό όνομα
+    const countryResolveMap = new Map();
+    countriesData.forEach(c => {
+      const shortEn = c.en.split(' (')[0];
+      [c.en, c.el, shortEn, c.el.split(' (')[0]].forEach(label => {
+        countryResolveMap.set(removeAccents(label), shortEn);
+      });
+    });
+
+    function resolveCountry(value) {
+      return countryResolveMap.get(removeAccents(value.trim())) || null;
+    }
+
+    // Αν ο server απορρίψει το κλειδί της συσκευής, η συσκευή ζητά ξανά κωδικό
+    function handleInvalidToken() {
+      const sheet = activeMuseum ? activeMuseum.sheet : '';
+      activeToken = null;
+      try {
+        localStorage.removeItem(TOKEN_STORAGE_KEY);
+      } catch (err) {
+        console.warn('localStorage unavailable:', err);
+      }
+      openSetupOverlay(false, sheet);
+    }
+
+    // Form Submission Logic (Instant UI + Google Sheets Sync)
     let msgShowTimer = null;
     let msgHideTimer = null;
 
     checkinForm.addEventListener('submit', function(event) {
       event.preventDefault();
 
-      // Safety guard: ensure a museum has been selected before recording
-      if (!activeMuseum) {
-        openSetupOverlay(false);
+      if (!activeMuseum || !activeToken) {
+        openSetupOverlay(false, activeMuseum ? activeMuseum.sheet : '');
         return;
       }
 
-      const guests = guestInput.value;
+      const guests = Math.min(50, Math.max(1, parseInt(guestInput.value, 10) || 1));
       const country = countryInput.value.trim();
+      const standardizedCountry = (country && country !== SEPARATOR_TEXT) ? resolveCountry(country) : null;
 
-      // Prevent submitting empty values or the visual separator line
-      if (!country || country === SEPARATOR_TEXT) {
-        countryInput.value = "";
+      // Δεκτές μόνο χώρες της λίστας: αλλιώς ανοίγει η λίστα για επιλογή
+      if (!standardizedCountry) {
+        triggerShake(countryInput);
         countryInput.focus();
+        customCountryList.classList.remove('hidden');
+        filterList();
         return;
       }
 
-      // O(1) lookup for canonical English country name
-      const standardizedCountry = countryLookup.get(country) || country.split(' (')[0];
-
-      // Χρήση του επιλεγμένου μουσείου (Momus1–Momus6) και του μοναδικού του κωδικού
       const formData = new FormData();
-      formData.append('guests', guests);
+      formData.append('action', 'checkin');
+      formData.append('guests', String(guests));
       formData.append('country', standardizedCountry);
       formData.append('museum', activeMuseum.sheet);
-      formData.append('key', activeMuseum.code);
+      formData.append('token', activeToken);
 
-      // 1. Εμφάνιση του μηνύματος επιτυχίας ΑΜΕΣΩΣ στην οθόνη (textContent αποφεύγει layout reflow)
       clearTimeout(msgShowTimer);
       clearTimeout(msgHideTimer);
       messageText.textContent = dictionary[currentLang].success(guests, country);
@@ -1362,17 +1491,24 @@
       void messageBox.offsetWidth;
       messageBox.classList.add('show');
 
-      // 2. Άμεσο Reset της φόρμας για τον επόμενο επισκέπτη
       checkinForm.reset();
       guestInput.value = 1;
 
-      // 3. Αποστολή στο Google Sheet στο παρασκήνιο με την δοκιμασμένη μέθοδο fetch
+      const sentToken = activeToken;
       fetch(SCRIPT_URL, { method: 'POST', body: formData })
+        .then(res => res.json())
+        .then(data => {
+          if (data && data.result !== 'success') {
+            console.error('Check-in rejected:', data);
+            if (data.reason === 'bad_token' && sentToken === activeToken) {
+              handleInvalidToken();
+            }
+          }
+        })
         .catch(error => {
           console.error('Background Sync Error:', error);
         });
 
-      // 4. Κλείσιμο του μηνύματος μετά από 2 δευτερόλεπτα (χωρίς auto-focus για να μην ανοίγει το πληκτρολόγιο στο tablet)
       msgShowTimer = setTimeout(() => {
         messageBox.classList.remove('show');
         msgHideTimer = setTimeout(() => { messageBox.style.display = 'none'; }, 300);
