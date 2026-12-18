@@ -65,7 +65,7 @@
 </head>
 <body class="bg-slate-100 flex items-center justify-center min-h-[100dvh] p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] text-slate-800 antialiased">
 
-  <!-- Museum Selection & PIN Setup Overlay (Shown on app launch) -->
+  <!-- Museum Selection & PIN Setup Overlay (Shown only on first setup or after staff unlock) -->
   <div id="setupOverlay" class="fixed inset-0 z-50 bg-slate-100 flex items-center justify-center p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain">
     <div class="bg-white w-full max-w-md rounded-2xl shadow-xl border border-slate-200 overflow-hidden my-auto">
 
@@ -142,7 +142,7 @@
             id="btnSetupSubmit"
             class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-xl shadow-md hover:shadow-lg transition-all active:scale-[0.98] text-base"
           >
-            Είσοδος
+            Κλείδωμα &amp; Είσοδος
           </button>
           <button
             type="button"
@@ -151,7 +151,19 @@
           >
             Επιστροφή στην Καταγραφή
           </button>
+          <button
+            type="button"
+            id="btnResetDevice"
+            class="hidden w-full text-red-600 hover:bg-red-50 font-medium py-2.5 rounded-xl transition-colors text-xs"
+          >
+            Αποδέσμευση Συσκευής
+          </button>
         </div>
+
+        <!-- Staff-only Kiosk Lock Note (Never visible to visitors during check-in) -->
+        <p class="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-center leading-relaxed">
+          Η συσκευή παραμένει κλειδωμένη σε αυτόν τον χώρο και μετά από refresh. Για αλλαγή, πατήστε <strong class="text-slate-700">5 γρήγορες φορές</strong> στο όνομα του μουσείου.
+        </p>
 
         <!-- Optional PWA Install Button (Shown automatically when browser supports install prompt) -->
         <button
@@ -174,33 +186,99 @@
     </div>
   </div>
 
-  <!-- Main Check-In Application (Shown after museum & PIN selection) -->
+  <!-- Hidden Staff Unlock Modal (Triggered only by 5 rapid taps on the museum name badge) -->
+  <div id="unlockModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain">
+    <div class="bg-white w-full max-w-sm rounded-2xl shadow-xl border border-slate-200 overflow-hidden my-auto">
+      <div class="bg-slate-800 p-5 flex flex-col items-center text-white text-center">
+        <div class="bg-white/10 p-3 rounded-2xl mb-2.5">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 11c1.105 0 2 .895 2 2v3a2 2 0 11-4 0v-3c0-1.105.895-2 2-2zm6-2V7a6 6 0 10-12 0v2m-1 0h14a1 1 0 011 1v10a1 1 0 01-1 1H5a1 1 0 01-1-1V10a1 1 0 011-1z"></path>
+          </svg>
+        </div>
+        <h3 class="text-lg font-bold tracking-wide">Ξεκλείδωμα Ρυθμίσεων</h3>
+        <p id="unlockMuseumName" class="text-xs text-slate-300 mt-1 truncate max-w-full"></p>
+      </div>
+
+      <form id="unlockForm" novalidate class="p-6 space-y-4">
+        <div class="space-y-2">
+          <label for="unlockCodeInput" class="block text-sm font-semibold text-slate-700 text-center">
+            Κωδικός Τρέχοντος Χώρου
+          </label>
+          <div id="unlockInputWrapper" class="relative flex items-center">
+            <input
+              type="password"
+              id="unlockCodeInput"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              maxlength="10"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="done"
+              placeholder="•••••"
+              class="w-full pl-12 pr-12 py-3 text-center text-2xl font-bold tracking-[0.3em] border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-600 focus:border-slate-600 shadow-sm text-slate-800"
+            >
+            <button
+              type="button"
+              id="toggleUnlockVisibility"
+              aria-label="Εμφάνιση ή απόκρυψη κωδικού"
+              class="absolute right-2 p-2 text-slate-400 hover:text-slate-600 rounded-lg transition-colors"
+            >
+              <svg id="unlockEyeShow" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
+              </svg>
+              <svg id="unlockEyeHide" class="w-5 h-5 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18"></path>
+              </svg>
+            </button>
+          </div>
+          <p class="text-xs text-slate-500 text-center">
+            Μόνο για προσωπικό — κλείνει αυτόματα μετά από αδράνεια.
+          </p>
+        </div>
+
+        <div id="unlockError" class="hidden bg-red-50 border border-red-200 text-red-700 text-xs font-medium rounded-xl px-3.5 py-2.5 text-center"></div>
+
+        <div class="space-y-2 pt-1">
+          <button
+            type="submit"
+            id="btnUnlockSubmit"
+            class="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-3.5 rounded-xl shadow-md transition-all active:scale-[0.98] text-sm"
+          >
+            Ξεκλείδωμα
+          </button>
+          <button
+            type="button"
+            id="btnUnlockCancel"
+            class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2.5 rounded-xl transition-colors text-sm"
+          >
+            Ακύρωση
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Main Check-In Application (Locked to the configured museum) -->
   <main id="checkinApp" class="hidden w-full max-w-md">
     <div class="relative bg-white w-full rounded-2xl shadow-xl border border-slate-200">
 
-      <!-- App Header with Active Venue & Language Toggle -->
+      <!-- App Header with Active Venue & Language Toggle (No visible switch button for visitors) -->
       <header class="bg-blue-600 p-6 text-white rounded-t-2xl">
-        <div class="flex items-center justify-between gap-3 mb-4">
-          <!-- Active Museum Badge -->
-          <div class="flex items-center gap-2 min-w-0 bg-blue-700/50 px-3 py-1.5 rounded-full">
+        <div class="flex items-center justify-center mb-4">
+          <!-- Active Museum Badge (Κρυφό ξεκλείδωμα προσωπικού με 5 γρήγορα πατήματα) -->
+          <div
+            id="museumBadge"
+            style="-webkit-touch-callout: none;"
+            class="inline-flex items-center gap-2 max-w-full bg-blue-700/50 px-3.5 py-1.5 rounded-full select-none"
+          >
             <svg class="w-4 h-4 text-blue-100 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
               <path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M4 18h16M5 10v8m4-8v8m6-8v8m4-8v8M2 10l10-6 10 6H2z"></path>
             </svg>
             <span id="activeMuseumLabel" class="text-xs font-semibold text-white truncate"></span>
           </div>
-
-          <!-- Change Museum Button -->
-          <button
-            type="button"
-            id="btnChangeMuseum"
-            aria-label="Αλλαγή Μουσείου"
-            title="Αλλαγή Μουσείου"
-            class="shrink-0 p-2.5 rounded-full bg-blue-700/50 hover:bg-blue-800/60 text-blue-100 hover:text-white transition-colors"
-          >
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path>
-            </svg>
-          </button>
         </div>
 
         <div class="flex flex-col items-center text-center">
@@ -809,7 +887,15 @@
       deferredInstallPrompt = null;
     });
 
-    // --- 4. Museum Venues Configuration & PIN Gate ---
+    // --- 4. Museum Venues Configuration & Persistent Kiosk Lock ---
+    const MUSEUM_STORAGE_KEY = 'activeMuseumSheet';
+    const UNLOCK_COOLDOWN_KEY = 'unlockCooldownUntil';
+    const UNLOCK_REQUIRED_TAPS = 5;
+    const UNLOCK_TAP_WINDOW_MS = 2500;
+    const UNLOCK_AUTO_CLOSE_MS = 20000;
+    const MAX_UNLOCK_FAILURES = 5;
+    const UNLOCK_COOLDOWN_MS = 30000;
+
     const museumsData = [
       { name: "Μουσείο Μοντέρνας Τέχνης", code: "11547", sheet: "Momus1" },
       { name: "Μουσείο Σύγχρονης Τέχνης", code: "12773", sheet: "Momus2" },
@@ -827,14 +913,36 @@
     const museumCodeInput = document.getElementById('museumCodeInput');
     const setupError = document.getElementById('setupError');
     const btnSetupCancel = document.getElementById('btnSetupCancel');
+    const btnResetDevice = document.getElementById('btnResetDevice');
     const toggleCodeVisibility = document.getElementById('toggleCodeVisibility');
     const eyeIconShow = document.getElementById('eyeIconShow');
     const eyeIconHide = document.getElementById('eyeIconHide');
+
+    const unlockModal = document.getElementById('unlockModal');
+    const unlockForm = document.getElementById('unlockForm');
+    const unlockMuseumName = document.getElementById('unlockMuseumName');
+    const unlockInputWrapper = document.getElementById('unlockInputWrapper');
+    const unlockCodeInput = document.getElementById('unlockCodeInput');
+    const unlockError = document.getElementById('unlockError');
+    const btnUnlockSubmit = document.getElementById('btnUnlockSubmit');
+    const btnUnlockCancel = document.getElementById('btnUnlockCancel');
+    const toggleUnlockVisibility = document.getElementById('toggleUnlockVisibility');
+    const unlockEyeShow = document.getElementById('unlockEyeShow');
+    const unlockEyeHide = document.getElementById('unlockEyeHide');
+
     const checkinApp = document.getElementById('checkinApp');
+    const museumBadge = document.getElementById('museumBadge');
     const activeMuseumLabel = document.getElementById('activeMuseumLabel');
-    const btnChangeMuseum = document.getElementById('btnChangeMuseum');
 
     let activeMuseum = null;
+    let badgeTapCount = 0;
+    let badgeTapResetTimer = null;
+    let unlockInactivityTimer = null;
+    let unlockClosingTimer = null;
+    let failedUnlockAttempts = 0;
+    let unlockCooldownUntil = 0;
+    let resetConfirmArmed = false;
+    let resetConfirmTimer = null;
 
     // Χάρτης αντιστοίχισης για O(1) αναζήτηση μουσείου
     const museumsBySheet = new Map(museumsData.map(m => [m.sheet, m]));
@@ -849,12 +957,16 @@
     });
     museumSelect.appendChild(museumFragment);
 
+    function triggerShake(el) {
+      el.classList.remove('animate-shake');
+      void el.offsetWidth; // Force reflow to restart animation
+      el.classList.add('animate-shake');
+    }
+
     function showSetupError(message) {
       setupError.textContent = message;
       setupError.classList.remove('hidden');
-      codeInputWrapper.classList.remove('animate-shake');
-      void codeInputWrapper.offsetWidth; // Force reflow to restart animation
-      codeInputWrapper.classList.add('animate-shake');
+      triggerShake(codeInputWrapper);
     }
 
     function clearSetupError() {
@@ -862,12 +974,71 @@
       setupError.classList.add('hidden');
     }
 
+    function showUnlockError(message) {
+      unlockError.textContent = message;
+      unlockError.classList.remove('hidden');
+      triggerShake(unlockInputWrapper);
+    }
+
+    function clearUnlockError() {
+      unlockError.textContent = '';
+      unlockError.classList.add('hidden');
+    }
+
+    function disarmResetConfirm() {
+      resetConfirmArmed = false;
+      clearTimeout(resetConfirmTimer);
+      btnResetDevice.textContent = 'Αποδέσμευση Συσκευής';
+      btnResetDevice.className = 'w-full text-red-600 hover:bg-red-50 font-medium py-2.5 rounded-xl transition-colors text-xs';
+    }
+
+    function resetUnlockInactivityTimer() {
+      clearTimeout(unlockInactivityTimer);
+      unlockInactivityTimer = setTimeout(() => {
+        closeUnlockModal();
+      }, UNLOCK_AUTO_CLOSE_MS);
+    }
+
+    function closeUnlockModal() {
+      clearTimeout(unlockInactivityTimer);
+      clearTimeout(unlockClosingTimer);
+      unlockClosingTimer = null;
+      unlockModal.classList.add('hidden');
+      unlockCodeInput.value = '';
+      clearUnlockError();
+      btnUnlockSubmit.disabled = false;
+      btnUnlockSubmit.classList.remove('opacity-60', 'cursor-not-allowed');
+    }
+
+    function openUnlockModal() {
+      if (!activeMuseum || unlockClosingTimer) return;
+      customCountryList.classList.add('hidden');
+      countryInput.blur();
+      clearUnlockError();
+      unlockMuseumName.textContent = activeMuseum.name;
+      unlockCodeInput.value = '';
+      unlockCodeInput.type = 'password';
+      unlockEyeShow.classList.remove('hidden');
+      unlockEyeHide.classList.add('hidden');
+      btnUnlockSubmit.disabled = false;
+      btnUnlockSubmit.classList.remove('opacity-60', 'cursor-not-allowed');
+      unlockModal.classList.remove('hidden');
+      resetUnlockInactivityTimer();
+      setTimeout(() => unlockCodeInput.focus(), 50);
+    }
+
     function activateMuseum(museum) {
       activeMuseum = museum;
+      badgeTapCount = 0;
+      clearTimeout(badgeTapResetTimer);
+      disarmResetConfirm();
+      closeUnlockModal();
+      // Μόνιμη αποθήκευση στο localStorage ώστε να αντέχει σε refresh και επανεκκινήσεις
       try {
-        sessionStorage.setItem('activeMuseumSheet', museum.sheet);
+        localStorage.setItem(MUSEUM_STORAGE_KEY, museum.sheet);
+        sessionStorage.removeItem(MUSEUM_STORAGE_KEY);
       } catch (err) {
-        console.warn('sessionStorage unavailable:', err);
+        console.warn('localStorage unavailable:', err);
       }
       activeMuseumLabel.textContent = museum.name;
       setupOverlay.classList.add('hidden');
@@ -876,7 +1047,9 @@
     }
 
     function openSetupOverlay(allowCancel = false) {
+      closeUnlockModal();
       clearSetupError();
+      disarmResetConfirm();
       museumSelect.value = '';
       museumCodeInput.value = '';
       museumCodeInput.type = 'password';
@@ -885,8 +1058,10 @@
       codeSection.classList.add('hidden');
       if (allowCancel && activeMuseum) {
         btnSetupCancel.classList.remove('hidden');
+        btnResetDevice.classList.remove('hidden');
       } else {
         btnSetupCancel.classList.add('hidden');
+        btnResetDevice.classList.add('hidden');
       }
       checkinApp.classList.add('hidden');
       setupOverlay.classList.remove('hidden');
@@ -904,7 +1079,7 @@
       }
     });
 
-    // Toggle PIN visibility
+    // Toggle PIN visibility in Setup
     toggleCodeVisibility.addEventListener('click', () => {
       const isHidden = museumCodeInput.type === 'password';
       museumCodeInput.type = isHidden ? 'text' : 'password';
@@ -913,10 +1088,10 @@
       museumCodeInput.focus();
     });
 
-    // Clear error as user types
+    // Clear error as user types in Setup
     museumCodeInput.addEventListener('input', clearSetupError);
 
-    // Validate selected museum and unique PIN code
+    // Validate selected museum and unique PIN code, then lock persistently
     setupForm.addEventListener('submit', (event) => {
       event.preventDefault();
       const selectedSheet = museumSelect.value;
@@ -946,22 +1121,156 @@
       activateMuseum(matchedMuseum);
     });
 
-    // Allow staff to switch venues or cancel back to the current venue
-    btnChangeMuseum.addEventListener('click', () => openSetupOverlay(true));
+    // Cancel back to current locked museum
     btnSetupCancel.addEventListener('click', () => {
       if (activeMuseum) {
+        disarmResetConfirm();
         setupOverlay.classList.add('hidden');
         checkinApp.classList.remove('hidden');
       }
     });
 
-    // Restore venue only within the current app session (asks again on every fresh launch)
+    // Two-step inline confirmation for unassigning the device (only reachable after PIN unlock)
+    btnResetDevice.addEventListener('click', () => {
+      if (!resetConfirmArmed) {
+        resetConfirmArmed = true;
+        btnResetDevice.textContent = 'Πατήστε ξανά για οριστική αποδέσμευση';
+        btnResetDevice.className = 'w-full text-red-700 bg-red-50 border border-red-200 font-semibold py-2.5 rounded-xl transition-colors text-xs';
+        clearTimeout(resetConfirmTimer);
+        resetConfirmTimer = setTimeout(disarmResetConfirm, 5000);
+        return;
+      }
+      disarmResetConfirm();
+      activeMuseum = null;
+      try {
+        localStorage.removeItem(MUSEUM_STORAGE_KEY);
+        sessionStorage.removeItem(MUSEUM_STORAGE_KEY);
+      } catch (err) {
+        console.warn('Storage clear error:', err);
+      }
+      openSetupOverlay(false);
+    });
+
+    // Hidden staff trigger: 5 rapid taps on the museum name badge (no visible button or hover hint)
+    museumBadge.addEventListener('contextmenu', (e) => e.preventDefault());
+    museumBadge.addEventListener('click', () => {
+      if (!activeMuseum || !setupOverlay.classList.contains('hidden') || !unlockModal.classList.contains('hidden')) {
+        return;
+      }
+      if (Date.now() < unlockCooldownUntil) {
+        return;
+      }
+      badgeTapCount += 1;
+      clearTimeout(badgeTapResetTimer);
+      if (badgeTapCount >= UNLOCK_REQUIRED_TAPS) {
+        badgeTapCount = 0;
+        openUnlockModal();
+        return;
+      }
+      badgeTapResetTimer = setTimeout(() => {
+        badgeTapCount = 0;
+      }, UNLOCK_TAP_WINDOW_MS);
+    });
+
+    // Toggle PIN visibility in Unlock Modal
+    toggleUnlockVisibility.addEventListener('click', () => {
+      const isHidden = unlockCodeInput.type === 'password';
+      unlockCodeInput.type = isHidden ? 'text' : 'password';
+      unlockEyeShow.classList.toggle('hidden', isHidden);
+      unlockEyeHide.classList.toggle('hidden', !isHidden);
+      unlockCodeInput.focus();
+    });
+
+    unlockCodeInput.addEventListener('input', clearUnlockError);
+
+    btnUnlockCancel.addEventListener('click', closeUnlockModal);
+
+    unlockModal.addEventListener('click', (e) => {
+      if (e.target === unlockModal) {
+        closeUnlockModal();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !unlockModal.classList.contains('hidden')) {
+        closeUnlockModal();
+      }
+    });
+
+    ['input', 'pointerdown', 'keydown'].forEach(evtName => {
+      unlockModal.addEventListener(evtName, () => {
+        if (!unlockModal.classList.contains('hidden') && !unlockClosingTimer) {
+          resetUnlockInactivityTimer();
+        }
+      }, { passive: true });
+    });
+
+    // Verify current museum's PIN before exposing the setup screen
+    unlockForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!activeMuseum || unlockClosingTimer) return;
+      if (Date.now() < unlockCooldownUntil) {
+        closeUnlockModal();
+        return;
+      }
+
+      const enteredCode = unlockCodeInput.value.trim();
+      if (!enteredCode) {
+        showUnlockError('Παρακαλώ εισάγετε τον κωδικό πρόσβασης.');
+        unlockCodeInput.focus();
+        return;
+      }
+
+      if (enteredCode !== activeMuseum.code) {
+        failedUnlockAttempts += 1;
+        if (failedUnlockAttempts >= MAX_UNLOCK_FAILURES) {
+          unlockCooldownUntil = Date.now() + UNLOCK_COOLDOWN_MS;
+          try {
+            localStorage.setItem(UNLOCK_COOLDOWN_KEY, String(unlockCooldownUntil));
+          } catch (err) {
+            console.warn('localStorage unavailable:', err);
+          }
+          failedUnlockAttempts = 0;
+          unlockCodeInput.value = '';
+          btnUnlockSubmit.disabled = true;
+          btnUnlockSubmit.classList.add('opacity-60', 'cursor-not-allowed');
+          clearTimeout(unlockInactivityTimer);
+          showUnlockError('Πολλές προσπάθειες. Προσωρινό κλείδωμα για 30 δευτερόλεπτα.');
+          unlockClosingTimer = setTimeout(closeUnlockModal, 1500);
+          return;
+        }
+        showUnlockError('Λάθος κωδικός πρόσβασης.');
+        unlockCodeInput.value = '';
+        unlockCodeInput.focus();
+        return;
+      }
+
+      // Επιτυχής ταυτοποίηση προσωπικού
+      failedUnlockAttempts = 0;
+      unlockCooldownUntil = 0;
+      try {
+        localStorage.removeItem(UNLOCK_COOLDOWN_KEY);
+      } catch (err) {
+        console.warn('localStorage unavailable:', err);
+      }
+      openSetupOverlay(true);
+    });
+
+    // Restore cooldown and locked venue persistently from localStorage (survives refresh & restarts)
     try {
-      const savedSheet = sessionStorage.getItem('activeMuseumSheet');
+      const savedCooldown = parseInt(localStorage.getItem(UNLOCK_COOLDOWN_KEY) || '0', 10);
+      if (!Number.isNaN(savedCooldown) && savedCooldown > Date.now()) {
+        unlockCooldownUntil = savedCooldown;
+      } else {
+        localStorage.removeItem(UNLOCK_COOLDOWN_KEY);
+      }
+
+      const savedSheet = localStorage.getItem(MUSEUM_STORAGE_KEY);
       const restoredMuseum = savedSheet ? museumsBySheet.get(savedSheet) : null;
       if (restoredMuseum) {
         activateMuseum(restoredMuseum);
       } else {
+        if (savedSheet) localStorage.removeItem(MUSEUM_STORAGE_KEY);
         openSetupOverlay(false);
       }
     } catch (err) {
