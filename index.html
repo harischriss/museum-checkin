@@ -2,11 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Check In</title>
+  <meta name="theme-color" content="#2563eb">
+  <meta name="application-name" content="MOMus Check-In">
+  <meta name="apple-mobile-web-app-title" content="Check-In">
+  <link rel="manifest" id="app-manifest">
+  <link rel="apple-touch-icon" id="apple-touch-icon">
+  <title>MOMus Check-In</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     /* Custom styles to hide native number input arrows for a cleaner mobile UI */
@@ -30,66 +35,246 @@
       pointer-events: auto;
       transform: translateY(0);
     }
+    /* Smooth shake feedback when an invalid museum code is entered */
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20%, 60% { transform: translateX(-6px); }
+      40%, 80% { transform: translateX(6px); }
+    }
+    .animate-shake {
+      animation: shake 0.35s ease-in-out;
+    }
   </style>
 </head>
-<body class="bg-slate-100 flex items-center justify-center min-h-screen p-4 sm:p-6 text-slate-800 antialiased">
+<body class="bg-slate-100 flex items-center justify-center min-h-screen p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] text-slate-800 antialiased">
 
-  <main class="bg-white w-full max-w-md rounded-2xl shadow-xl border border-slate-200 relative">
-    
-    <!-- Header & Language Toggle -->
-    <header class="bg-blue-600 p-6 flex flex-col items-center rounded-t-2xl">
-      <div class="flex justify-center items-center mb-4">
-        <div class="flex gap-1 bg-blue-700/50 p-1 rounded-full">
-          <button type="button" id="btn-el" class="px-5 py-2 rounded-full text-sm font-semibold transition-colors text-blue-100 hover:text-white hover:bg-blue-700/50">
-            Ελληνικά
+  <!-- Museum Selection & PIN Setup Overlay (Shown on app launch) -->
+  <div id="setupOverlay" class="fixed inset-0 z-50 bg-slate-100 flex items-center justify-center p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] overflow-y-auto">
+    <div class="bg-white w-full max-w-md rounded-2xl shadow-xl border border-slate-200 overflow-hidden my-auto">
+      
+      <!-- Setup Header -->
+      <div class="bg-blue-600 p-6 flex flex-col items-center text-white text-center">
+        <div class="bg-white/15 p-3.5 rounded-2xl mb-3 shadow-inner">
+          <svg class="w-9 h-9 text-white" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M4 18h16M5 10v8m4-8v8m6-8v8m4-8v8M2 10l10-6 10 6H2z"></path>
+          </svg>
+        </div>
+        <h2 class="text-2xl font-bold tracking-wide">MOMus Check-In</h2>
+        <p class="text-sm text-blue-100 mt-1">Επιλογή Χώρου Καταγραφής</p>
+      </div>
+
+      <!-- Setup Form -->
+      <form id="setupForm" novalidate class="p-6 sm:p-8 space-y-5">
+        
+        <!-- Museum Dropdown -->
+        <div>
+          <label for="museumSelect" class="block text-sm font-semibold text-slate-700 mb-2">
+            Μουσείο / Χώρος
+          </label>
+          <select 
+            id="museumSelect" 
+            class="w-full px-4 py-3.5 text-base bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-sm text-slate-800 cursor-pointer"
+          >
+            <option value="">-- Επιλέξτε Μουσείο / Χώρο --</option>
+          </select>
+        </div>
+
+        <!-- Unique Code Input (Revealed after selecting a museum) -->
+        <div id="codeSection" class="hidden space-y-2">
+          <label for="museumCodeInput" class="block text-sm font-semibold text-slate-700">
+            Κωδικός Πρόσβασης
+          </label>
+          <div id="codeInputWrapper" class="relative flex items-center">
+            <input 
+              type="password" 
+              id="museumCodeInput" 
+              inputmode="numeric" 
+              pattern="[0-9]*" 
+              maxlength="10"
+              autocomplete="off"
+              placeholder="•••••"
+              class="w-full pl-12 pr-12 py-3.5 text-center text-2xl font-bold tracking-[0.3em] border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-sm text-slate-800"
+            >
+            <button 
+              type="button" 
+              id="toggleCodeVisibility" 
+              aria-label="Εμφάνιση ή απόκρυψη κωδικού"
+              class="absolute right-2 p-2 text-slate-400 hover:text-slate-600 rounded-lg transition-colors"
+            >
+              <svg id="eyeIconShow" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
+              </svg>
+              <svg id="eyeIconHide" class="w-5 h-5 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18"></path>
+              </svg>
+            </button>
+          </div>
+          <p class="text-xs text-slate-500 text-center">
+            Εισάγετε τον 5-ψήφιο κωδικό του επιλεγμένου χώρου
+          </p>
+        </div>
+
+        <!-- Inline Error Feedback (No alert dialogs) -->
+        <div id="setupError" class="hidden bg-red-50 border border-red-200 text-red-700 text-sm font-medium rounded-xl px-4 py-3 text-center"></div>
+
+        <!-- Action Buttons -->
+        <div class="space-y-2.5 pt-1">
+          <button 
+            type="submit" 
+            id="btnSetupSubmit" 
+            class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-xl shadow-md hover:shadow-lg transition-all active:scale-[0.98] text-base"
+          >
+            Είσοδος
           </button>
-          <button type="button" id="btn-en" class="px-5 py-2 rounded-full text-sm font-semibold transition-colors bg-white text-blue-900 shadow-sm">
-            English
+          <button 
+            type="button" 
+            id="btnSetupCancel" 
+            class="hidden w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-3 rounded-xl transition-colors text-sm"
+          >
+            Επιστροφή στην Καταγραφή
           </button>
         </div>
-      </div>
-      <h1 id="app-title" class="text-2xl sm:text-3xl font-bold text-white tracking-wide text-center">Check-In</h1>
-    </header>
 
-    <div class="p-6 sm:p-8">
-      <form id="checkinForm" class="space-y-6">
+        <!-- Optional PWA Install Button (Shown automatically when browser supports install prompt) -->
+        <button 
+          type="button" 
+          id="btnInstallApp" 
+          class="hidden w-full flex items-center justify-center gap-2 border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold py-3 rounded-xl transition-colors text-sm"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4"></path>
+          </svg>
+          Εγκατάσταση ως Εφαρμογή
+        </button>
+
+        <!-- iOS Safari Add-to-Home-Screen Hint (Hidden unless opened in iOS browser outside standalone mode) -->
+        <p id="iosInstallHint" class="hidden text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-center leading-relaxed">
+          Για εγκατάσταση σε iPhone/iPad: πατήστε <strong class="text-slate-700">Κοινή χρήση</strong> και μετά <strong class="text-slate-700">Προσθήκη στην Οθόνη Αφετηρίας</strong>.
+        </p>
+
+      </form>
+    </div>
+  </div>
+
+  <!-- Main Check-In Application (Shown after museum & PIN selection) -->
+  <main id="checkinApp" class="hidden w-full max-w-md">
+    <div class="relative bg-white w-full rounded-2xl shadow-xl border border-slate-200">
+      
+      <!-- App Header with Active Venue & Language Toggle -->
+      <header class="bg-blue-600 p-6 text-white rounded-t-2xl">
+        <div class="flex items-center justify-between gap-3 mb-4">
+          <!-- Active Museum Badge -->
+          <div class="flex items-center gap-2 min-w-0 bg-blue-700/50 px-3 py-1.5 rounded-full">
+            <svg class="w-4 h-4 text-blue-100 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M4 18h16M5 10v8m4-8v8m6-8v8m4-8v8M2 10l10-6 10 6H2z"></path>
+            </svg>
+            <span id="activeMuseumLabel" class="text-xs font-semibold text-white truncate"></span>
+          </div>
+
+          <!-- Change Museum Button -->
+          <button 
+            type="button" 
+            id="btnChangeMuseum" 
+            aria-label="Αλλαγή Μουσείου"
+            title="Αλλαγή Μουσείου"
+            class="shrink-0 p-2.5 rounded-full bg-blue-700/50 hover:bg-blue-800/60 text-blue-100 hover:text-white transition-colors"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path>
+            </svg>
+          </button>
+        </div>
+
+        <div class="flex flex-col items-center text-center">
+          <h1 id="app-title" class="text-2xl font-bold tracking-wide mb-4">Check-In</h1>
+
+          <!-- Language Switcher -->
+          <div class="inline-flex items-center bg-blue-700/50 rounded-full p-1 gap-1" role="group" aria-label="Language switcher">
+            <button 
+              type="button" 
+              id="btn-en" 
+              class="px-5 py-2 rounded-full text-sm font-semibold transition-colors bg-white text-blue-900 shadow-sm"
+            >
+              EN
+            </button>
+            <button 
+              type="button" 
+              id="btn-el" 
+              class="px-5 py-2 rounded-full text-sm font-semibold transition-colors text-blue-100 hover:text-white hover:bg-blue-700/50"
+            >
+              EL
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Visitor Check-In Form -->
+      <form id="checkinForm" class="p-6 sm:p-8 space-y-6">
         
-        <!-- Guest Count -->
+        <!-- Number of Guests Counter -->
         <div>
-          <label id="label-guests" class="block text-sm font-semibold text-slate-700 mb-2" for="guests">
+          <label id="label-guests" for="guests" class="block text-sm font-semibold text-slate-700 mb-3 text-center">
             Number of Guests
           </label>
-          <div class="flex items-center border border-slate-300 rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-blue-500 shadow-sm">
-            <button type="button" id="btnMinus" class="bg-slate-50 hover:bg-slate-100 text-slate-600 px-6 py-4 text-3xl font-bold border-r border-slate-300 transition-colors active:bg-slate-200">&minus;</button>
-            <input type="number" id="guests" min="1" max="50" value="1" required class="flex-1 text-center text-2xl font-bold text-slate-800 py-4 focus:outline-none w-full appearance-none">
-            <button type="button" id="btnPlus" class="bg-slate-50 hover:bg-slate-100 text-slate-600 px-6 py-4 text-3xl font-bold border-l border-slate-300 transition-colors active:bg-slate-200">&plus;</button>
+          <div class="flex items-center justify-center gap-4">
+            <button 
+              type="button" 
+              id="btnMinus" 
+              aria-label="Decrease guests"
+              class="w-14 h-14 flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 text-3xl font-bold transition-colors select-none shadow-sm"
+            >
+              −
+            </button>
+            <input 
+              type="number" 
+              id="guests" 
+              name="guests" 
+              value="1" 
+              min="1" 
+              max="50" 
+              inputmode="numeric"
+              required 
+              class="w-24 h-14 text-center text-3xl font-bold border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-inner text-slate-800"
+            >
+            <button 
+              type="button" 
+              id="btnPlus" 
+              aria-label="Increase guests"
+              class="w-14 h-14 flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 text-3xl font-bold transition-colors select-none shadow-sm"
+            >
+              +
+            </button>
           </div>
         </div>
 
-        <!-- Country Selection -->
+        <!-- Country of Origin Searchable Dropdown -->
         <div class="relative">
-          <label id="label-country" class="block text-sm font-semibold text-slate-700 mb-2" for="country">
+          <label id="label-country" for="country" class="block text-sm font-semibold text-slate-700 mb-2">
             Country of Origin
           </label>
           <input 
-            type="search" 
+            type="text" 
             id="country" 
-            name="country_search_field"
+            name="country" 
+            autocomplete="off" 
             placeholder="Type or select a country..." 
             required 
-            autocomplete="new-password"
-            autocorrect="off"
-            autocapitalize="off"
-            spellcheck="false"
-            class="w-full px-4 py-4 text-lg border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-sm"
+            class="w-full px-4 py-3.5 text-base bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-sm text-slate-800"
           >
-          <!-- Custom Dropdown List -->
-          <ul id="customCountryList" class="absolute z-30 w-full bg-white border border-slate-300 rounded-xl mt-1 max-h-60 overflow-y-auto shadow-2xl hidden"></ul>
+          <ul 
+            id="customCountryList" 
+            class="hidden absolute z-30 left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg"
+          ></ul>
         </div>
 
         <!-- Submit Button -->
-        <button type="submit" id="btn-submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-xl shadow-md hover:shadow-lg transition-all active:scale-[0.98] text-lg mt-4">
-          Check In
+        <button 
+          type="submit" 
+          id="btn-submit" 
+          class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-xl shadow-md hover:shadow-lg transition-all active:scale-[0.98] text-lg"
+        >
+          Complete
         </button>
       </form>
 
@@ -470,18 +655,267 @@
     document.getElementById('btn-en').addEventListener('click', () => setLanguage('en'));
     document.getElementById('btn-el').addEventListener('click', () => setLanguage('el'));
 
-    // --- Ρύθμιση Μουσείου & Αυτόματη Απόκρυψη Παραμέτρων URL ---
-    const urlParams = new URLSearchParams(window.location.search);
-    const museumParam = urlParams.get('museum');
-    if (museumParam) {
-      localStorage.setItem('selectedMuseum', museumParam);
-      // Εξαφανίζει αμέσως το "?museum=Momus1" από τη μπάρα διευθύνσεων
-      window.history.replaceState({}, document.title, window.location.pathname);
+    // --- 3. Dynamic Web App Manifest & Icons (Single-File PWA Setup) ---
+    (function setupWebAppManifest() {
+      try {
+        // Inline SVG museum icon (rounded corners for purpose: "any", no base64)
+        const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">` +
+          `<rect width="512" height="512" rx="108" fill="#2563eb"/>` +
+          `<path d="M96 212L256 116l160 96H96zm32 32h40v124h-40V244zm108 0h40v124h-40V244zm108 0h40v124h-40V244zM96 384h320v32H96v-32z" fill="#ffffff"/>` +
+          `</svg>`;
+        // Full-bleed square SVG with emblem scaled inside the 80% safe zone for Android adaptive masks & iOS
+        const maskableSvgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">` +
+          `<rect width="512" height="512" fill="#2563eb"/>` +
+          `<g transform="translate(256 256) scale(0.68) translate(-256 -256)">` +
+          `<path d="M96 212L256 116l160 96H96zm32 32h40v124h-40V244zm108 0h40v124h-40V244zm108 0h40v124h-40V244zM96 384h320v32H96v-32z" fill="#ffffff"/>` +
+          `</g></svg>`;
+        const iconUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgIcon)}`;
+        const maskableIconUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(maskableSvgIcon)}`;
+
+        const appleIconLink = document.getElementById('apple-touch-icon');
+        if (appleIconLink) appleIconLink.href = maskableIconUrl;
+
+        const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+        const baseUrl = isHttp ? `${window.location.origin}${window.location.pathname}` : '.';
+        const scopeUrl = isHttp
+          ? `${window.location.origin}${window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1)}`
+          : '.';
+
+        const manifestData = {
+          id: baseUrl,
+          name: "MOMus Visitor Check-In",
+          short_name: "Check-In",
+          description: "Εφαρμογή καταγραφής επισκεπτών μουσείων MOMus",
+          lang: "el",
+          start_url: baseUrl,
+          scope: scopeUrl,
+          display: "fullscreen",
+          display_override: ["fullscreen", "standalone"],
+          orientation: "any",
+          background_color: "#f1f5f9",
+          theme_color: "#2563eb",
+          icons: [
+            {
+              src: iconUrl,
+              sizes: "192x192 512x512",
+              type: "image/svg+xml",
+              purpose: "any"
+            },
+            {
+              src: maskableIconUrl,
+              sizes: "192x192 512x512",
+              type: "image/svg+xml",
+              purpose: "maskable"
+            }
+          ]
+        };
+
+        const manifestUrl = `data:application/manifest+json;charset=utf-8,${encodeURIComponent(JSON.stringify(manifestData))}`;
+        const manifestLink = document.getElementById('app-manifest');
+        if (manifestLink) manifestLink.setAttribute('href', manifestUrl);
+
+        // Show installation guidance on iOS/iPadOS browsers outside standalone/fullscreen mode
+        const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        const isStandalone = window.navigator.standalone === true ||
+          window.matchMedia('(display-mode: standalone)').matches ||
+          window.matchMedia('(display-mode: fullscreen)').matches;
+        const iosHint = document.getElementById('iosInstallHint');
+        if (isIos && !isStandalone && iosHint) {
+          iosHint.classList.remove('hidden');
+        }
+      } catch (err) {
+        console.warn('Manifest initialization skipped:', err);
+      }
+    })();
+
+    // Optional Install Prompt Handler for supported browsers (Chrome / Edge / Android)
+    let deferredInstallPrompt = null;
+    const btnInstallApp = document.getElementById('btnInstallApp');
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      btnInstallApp.classList.remove('hidden');
+    });
+    btnInstallApp.addEventListener('click', async () => {
+      if (!deferredInstallPrompt) return;
+      try {
+        deferredInstallPrompt.prompt();
+        await deferredInstallPrompt.userChoice;
+      } catch (err) {
+        console.warn('Install prompt error:', err);
+      } finally {
+        deferredInstallPrompt = null;
+        btnInstallApp.classList.add('hidden');
+      }
+    });
+    window.addEventListener('appinstalled', () => {
+      btnInstallApp.classList.add('hidden');
+      deferredInstallPrompt = null;
+    });
+
+    // --- 4. Museum Venues Configuration & PIN Gate ---
+    const museumsData = [
+      { name: "Μουσείο Μοντέρνας Τέχνης", code: "11547", sheet: "Momus1" },
+      { name: "Μουσείο Σύγχρονης Τέχνης", code: "12773", sheet: "Momus2" },
+      { name: "Μουσείο Φωτογραφίας Θεσσαλονίκης", code: "15744", sheet: "Momus3" },
+      { name: "Πειραματικό Κέντρο Τεχνών", code: "18145", sheet: "Momus4" },
+      { name: "Μουσείο Άλεξ Μυλωνά", code: "20145", sheet: "Momus5" },
+      { name: "Τέμενος Χαμζά Μπέη (Αλκαζάρ)", code: "17487", sheet: "Momus6" }
+    ];
+
+    const setupOverlay = document.getElementById('setupOverlay');
+    const setupForm = document.getElementById('setupForm');
+    const museumSelect = document.getElementById('museumSelect');
+    const codeSection = document.getElementById('codeSection');
+    const codeInputWrapper = document.getElementById('codeInputWrapper');
+    const museumCodeInput = document.getElementById('museumCodeInput');
+    const setupError = document.getElementById('setupError');
+    const btnSetupCancel = document.getElementById('btnSetupCancel');
+    const toggleCodeVisibility = document.getElementById('toggleCodeVisibility');
+    const eyeIconShow = document.getElementById('eyeIconShow');
+    const eyeIconHide = document.getElementById('eyeIconHide');
+    const checkinApp = document.getElementById('checkinApp');
+    const activeMuseumLabel = document.getElementById('activeMuseumLabel');
+    const btnChangeMuseum = document.getElementById('btnChangeMuseum');
+
+    let activeMuseum = null;
+
+    // Populate museum dropdown options
+    museumsData.forEach(museum => {
+      const option = document.createElement('option');
+      option.value = museum.sheet;
+      option.textContent = museum.name;
+      museumSelect.appendChild(option);
+    });
+
+    function showSetupError(message) {
+      setupError.textContent = message;
+      setupError.classList.remove('hidden');
+      codeInputWrapper.classList.remove('animate-shake');
+      void codeInputWrapper.offsetWidth; // Force reflow to restart animation
+      codeInputWrapper.classList.add('animate-shake');
+    }
+
+    function clearSetupError() {
+      setupError.textContent = '';
+      setupError.classList.add('hidden');
+    }
+
+    function activateMuseum(museum) {
+      activeMuseum = museum;
+      try {
+        sessionStorage.setItem('activeMuseumSheet', museum.sheet);
+      } catch (err) {
+        console.warn('sessionStorage unavailable:', err);
+      }
+      activeMuseumLabel.textContent = museum.name;
+      setupOverlay.classList.add('hidden');
+      checkinApp.classList.remove('hidden');
+      clearSetupError();
+    }
+
+    function openSetupOverlay(allowCancel = false) {
+      clearSetupError();
+      museumSelect.value = '';
+      museumCodeInput.value = '';
+      museumCodeInput.type = 'password';
+      eyeIconShow.classList.remove('hidden');
+      eyeIconHide.classList.add('hidden');
+      codeSection.classList.add('hidden');
+      if (allowCancel && activeMuseum) {
+        btnSetupCancel.classList.remove('hidden');
+      } else {
+        btnSetupCancel.classList.add('hidden');
+      }
+      checkinApp.classList.add('hidden');
+      setupOverlay.classList.remove('hidden');
+    }
+
+    // Reveal the code input immediately after a museum is chosen
+    museumSelect.addEventListener('change', () => {
+      clearSetupError();
+      museumCodeInput.value = '';
+      if (museumSelect.value) {
+        codeSection.classList.remove('hidden');
+        setTimeout(() => museumCodeInput.focus(), 50);
+      } else {
+        codeSection.classList.add('hidden');
+      }
+    });
+
+    // Toggle PIN visibility
+    toggleCodeVisibility.addEventListener('click', () => {
+      const isHidden = museumCodeInput.type === 'password';
+      museumCodeInput.type = isHidden ? 'text' : 'password';
+      eyeIconShow.classList.toggle('hidden', isHidden);
+      eyeIconHide.classList.toggle('hidden', !isHidden);
+      museumCodeInput.focus();
+    });
+
+    // Clear error as user types
+    museumCodeInput.addEventListener('input', clearSetupError);
+
+    // Validate selected museum and unique PIN code
+    setupForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const selectedSheet = museumSelect.value;
+
+      if (!selectedSheet) {
+        showSetupError('Παρακαλώ επιλέξτε πρώτα Μουσείο ή χώρο.');
+        museumSelect.focus();
+        return;
+      }
+
+      const matchedMuseum = museumsData.find(m => m.sheet === selectedSheet);
+      const enteredCode = museumCodeInput.value.trim();
+
+      if (!enteredCode) {
+        showSetupError('Παρακαλώ εισάγετε τον κωδικό πρόσβασης.');
+        museumCodeInput.focus();
+        return;
+      }
+
+      if (!matchedMuseum || enteredCode !== matchedMuseum.code) {
+        showSetupError('Λάθος κωδικός για τον επιλεγμένο χώρο. Δοκιμάστε ξανά.');
+        museumCodeInput.value = '';
+        museumCodeInput.focus();
+        return;
+      }
+
+      activateMuseum(matchedMuseum);
+    });
+
+    // Allow staff to switch venues or cancel back to the current venue
+    btnChangeMuseum.addEventListener('click', () => openSetupOverlay(true));
+    btnSetupCancel.addEventListener('click', () => {
+      if (activeMuseum) {
+        setupOverlay.classList.add('hidden');
+        checkinApp.classList.remove('hidden');
+      }
+    });
+
+    // Restore venue only within the current app session (asks again on every fresh launch)
+    try {
+      const savedSheet = sessionStorage.getItem('activeMuseumSheet');
+      const restoredMuseum = savedSheet ? museumsData.find(m => m.sheet === savedSheet) : null;
+      if (restoredMuseum) {
+        activateMuseum(restoredMuseum);
+      } else {
+        openSetupOverlay(false);
+      }
+    } catch (err) {
+      openSetupOverlay(false);
     }
 
     // Form Submission Logic (Instant UI + Reliable Google Sheets Sync)
     document.getElementById('checkinForm').addEventListener('submit', function(event) {
       event.preventDefault();
+
+      // Safety guard: ensure a museum has been selected before recording
+      if (!activeMuseum) {
+        openSetupOverlay(false);
+        return;
+      }
 
       const guests = document.getElementById('guests').value;
       const country = document.getElementById('country').value;
@@ -501,13 +935,12 @@
       const messageBox = document.getElementById('messageBox');
       const scriptURL = 'https://script.google.com/macros/s/AKfycbwzcMm_UHSUcwyIDI36f-sYISiJ5AxE7cX5LwFczDDkfMsScsjNrN4ddVGrln0Q62xG/exec';
 
-      // Χρήση του αποθηκευμένου μουσείου
-      const museumSheet = localStorage.getItem('selectedMuseum') || 'Momus1';
-
+      // Χρήση του επιλεγμένου μουσείου (Momus1–Momus6) και του μοναδικού του κωδικού
       const formData = new FormData();
       formData.append('guests', guests);
       formData.append('country', standardizedCountry);
-      formData.append('museum', museumSheet);
+      formData.append('museum', activeMuseum.sheet);
+      formData.append('key', activeMuseum.code);
 
       // 1. Εμφάνιση του μηνύματος επιτυχίας ΑΜΕΣΩΣ στην οθόνη (μηδενική αναμονή)
       document.getElementById('messageText').innerText = dictionary[currentLang].success(guests, country);
