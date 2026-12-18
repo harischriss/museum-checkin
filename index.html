@@ -11,9 +11,19 @@
   <meta name="apple-mobile-web-app-title" content="Check-In">
   <link rel="manifest" id="app-manifest">
   <link rel="apple-touch-icon" id="apple-touch-icon">
+  <link rel="preconnect" href="https://script.google.com">
   <title>MOMus Check-In</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
+    /* Αποφυγή τυχαίου pull-to-refresh σε Android tablets */
+    html, body {
+      overscroll-behavior-y: none;
+    }
+    /* Μηδενική καθυστέρηση αφής και καθαρό tap highlight στο Android Chrome */
+    button, select, input {
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
     /* Custom styles to hide native number input arrows for a cleaner mobile UI */
     input[type="number"]::-webkit-inner-spin-button,
     input[type="number"]::-webkit-outer-spin-button {
@@ -22,9 +32,16 @@
     }
     input[type="number"] {
       -moz-appearance: textfield;
+      appearance: textfield;
+    }
+    /* Απομόνωση layout και scroll της λίστας χωρών για ομαλό άγγιγμα στο Android */
+    #customCountryList {
+      contain: layout style;
+      overscroll-behavior: contain;
     }
     /* Smooth transitions for the success message */
     #messageBox {
+      display: none;
       transition: opacity 0.3s ease, transform 0.3s ease;
       opacity: 0;
       pointer-events: none;
@@ -46,12 +63,12 @@
     }
   </style>
 </head>
-<body class="bg-slate-100 flex items-center justify-center min-h-screen p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] text-slate-800 antialiased">
+<body class="bg-slate-100 flex items-center justify-center min-h-[100dvh] p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] text-slate-800 antialiased">
 
   <!-- Museum Selection & PIN Setup Overlay (Shown on app launch) -->
-  <div id="setupOverlay" class="fixed inset-0 z-50 bg-slate-100 flex items-center justify-center p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] overflow-y-auto">
+  <div id="setupOverlay" class="fixed inset-0 z-50 bg-slate-100 flex items-center justify-center p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain">
     <div class="bg-white w-full max-w-md rounded-2xl shadow-xl border border-slate-200 overflow-hidden my-auto">
-      
+
       <!-- Setup Header -->
       <div class="bg-blue-600 p-6 flex flex-col items-center text-white text-center">
         <div class="bg-white/15 p-3.5 rounded-2xl mb-3 shadow-inner">
@@ -65,14 +82,14 @@
 
       <!-- Setup Form -->
       <form id="setupForm" novalidate class="p-6 sm:p-8 space-y-5">
-        
+
         <!-- Museum Dropdown -->
         <div>
           <label for="museumSelect" class="block text-sm font-semibold text-slate-700 mb-2">
             Μουσείο / Χώρος
           </label>
-          <select 
-            id="museumSelect" 
+          <select
+            id="museumSelect"
             class="w-full px-4 py-3.5 text-base bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-sm text-slate-800 cursor-pointer"
           >
             <option value="">-- Επιλέξτε Μουσείο / Χώρο --</option>
@@ -85,19 +102,19 @@
             Κωδικός Πρόσβασης
           </label>
           <div id="codeInputWrapper" class="relative flex items-center">
-            <input 
-              type="password" 
-              id="museumCodeInput" 
-              inputmode="numeric" 
-              pattern="[0-9]*" 
+            <input
+              type="password"
+              id="museumCodeInput"
+              inputmode="numeric"
+              pattern="[0-9]*"
               maxlength="10"
               autocomplete="off"
               placeholder="•••••"
               class="w-full pl-12 pr-12 py-3.5 text-center text-2xl font-bold tracking-[0.3em] border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-sm text-slate-800"
             >
-            <button 
-              type="button" 
-              id="toggleCodeVisibility" 
+            <button
+              type="button"
+              id="toggleCodeVisibility"
               aria-label="Εμφάνιση ή απόκρυψη κωδικού"
               class="absolute right-2 p-2 text-slate-400 hover:text-slate-600 rounded-lg transition-colors"
             >
@@ -120,16 +137,16 @@
 
         <!-- Action Buttons -->
         <div class="space-y-2.5 pt-1">
-          <button 
-            type="submit" 
-            id="btnSetupSubmit" 
+          <button
+            type="submit"
+            id="btnSetupSubmit"
             class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-xl shadow-md hover:shadow-lg transition-all active:scale-[0.98] text-base"
           >
             Είσοδος
           </button>
-          <button 
-            type="button" 
-            id="btnSetupCancel" 
+          <button
+            type="button"
+            id="btnSetupCancel"
             class="hidden w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-3 rounded-xl transition-colors text-sm"
           >
             Επιστροφή στην Καταγραφή
@@ -137,9 +154,9 @@
         </div>
 
         <!-- Optional PWA Install Button (Shown automatically when browser supports install prompt) -->
-        <button 
-          type="button" 
-          id="btnInstallApp" 
+        <button
+          type="button"
+          id="btnInstallApp"
           class="hidden w-full flex items-center justify-center gap-2 border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold py-3 rounded-xl transition-colors text-sm"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -160,7 +177,7 @@
   <!-- Main Check-In Application (Shown after museum & PIN selection) -->
   <main id="checkinApp" class="hidden w-full max-w-md">
     <div class="relative bg-white w-full rounded-2xl shadow-xl border border-slate-200">
-      
+
       <!-- App Header with Active Venue & Language Toggle -->
       <header class="bg-blue-600 p-6 text-white rounded-t-2xl">
         <div class="flex items-center justify-between gap-3 mb-4">
@@ -173,9 +190,9 @@
           </div>
 
           <!-- Change Museum Button -->
-          <button 
-            type="button" 
-            id="btnChangeMuseum" 
+          <button
+            type="button"
+            id="btnChangeMuseum"
             aria-label="Αλλαγή Μουσείου"
             title="Αλλαγή Μουσείου"
             class="shrink-0 p-2.5 rounded-full bg-blue-700/50 hover:bg-blue-800/60 text-blue-100 hover:text-white transition-colors"
@@ -191,16 +208,16 @@
 
           <!-- Language Switcher -->
           <div class="inline-flex items-center bg-blue-700/50 rounded-full p-1 gap-1" role="group" aria-label="Language switcher">
-            <button 
-              type="button" 
-              id="btn-en" 
+            <button
+              type="button"
+              id="btn-en"
               class="px-5 py-2 rounded-full text-sm font-semibold transition-colors bg-white text-blue-900 shadow-sm"
             >
               EN
             </button>
-            <button 
-              type="button" 
-              id="btn-el" 
+            <button
+              type="button"
+              id="btn-el"
               class="px-5 py-2 rounded-full text-sm font-semibold transition-colors text-blue-100 hover:text-white hover:bg-blue-700/50"
             >
               EL
@@ -211,35 +228,35 @@
 
       <!-- Visitor Check-In Form -->
       <form id="checkinForm" class="p-6 sm:p-8 space-y-6">
-        
+
         <!-- Number of Guests Counter -->
         <div>
           <label id="label-guests" for="guests" class="block text-sm font-semibold text-slate-700 mb-3 text-center">
             Number of Guests
           </label>
           <div class="flex items-center justify-center gap-4">
-            <button 
-              type="button" 
-              id="btnMinus" 
+            <button
+              type="button"
+              id="btnMinus"
               aria-label="Decrease guests"
               class="w-14 h-14 flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 text-3xl font-bold transition-colors select-none shadow-sm"
             >
               −
             </button>
-            <input 
-              type="number" 
-              id="guests" 
-              name="guests" 
-              value="1" 
-              min="1" 
-              max="50" 
+            <input
+              type="number"
+              id="guests"
+              name="guests"
+              value="1"
+              min="1"
+              max="50"
               inputmode="numeric"
-              required 
+              required
               class="w-24 h-14 text-center text-3xl font-bold border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-inner text-slate-800"
             >
-            <button 
-              type="button" 
-              id="btnPlus" 
+            <button
+              type="button"
+              id="btnPlus"
               aria-label="Increase guests"
               class="w-14 h-14 flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 text-3xl font-bold transition-colors select-none shadow-sm"
             >
@@ -253,25 +270,30 @@
           <label id="label-country" for="country" class="block text-sm font-semibold text-slate-700 mb-2">
             Country of Origin
           </label>
-          <input 
-            type="text" 
-            id="country" 
-            name="country" 
-            autocomplete="off" 
-            placeholder="Type or select a country..." 
-            required 
+          <input
+            type="text"
+            id="country"
+            name="country"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            enterkeyhint="done"
+            placeholder="Type or select a country..."
+            required
             class="w-full px-4 py-3.5 text-base bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-sm text-slate-800"
           >
-          <ul 
-            id="customCountryList" 
+          <ul
+            id="customCountryList"
+            role="listbox"
             class="hidden absolute z-30 left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg"
           ></ul>
         </div>
 
         <!-- Submit Button -->
-        <button 
-          type="submit" 
-          id="btn-submit" 
+        <button
+          type="submit"
+          id="btn-submit"
           class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-xl shadow-md hover:shadow-lg transition-all active:scale-[0.98] text-lg"
         >
           Complete
@@ -279,7 +301,7 @@
       </form>
 
       <!-- Success Message Overlay -->
-      <div id="messageBox" class="absolute inset-0 bg-white/95 backdrop-blur-sm z-20 flex flex-col items-center justify-center p-6 text-center rounded-2xl hidden">
+      <div id="messageBox" class="absolute inset-0 bg-white/95 z-20 flex-col items-center justify-center p-6 text-center rounded-2xl">
         <div class="bg-green-100 text-green-600 rounded-full p-5 mb-4 shadow-sm">
           <svg class="w-14 h-14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg>
         </div>
@@ -317,7 +339,7 @@
       }
     };
 
-    let currentLang = 'en'; 
+    let currentLang = 'en';
 
     // Helper function to remove accents/diacritics for search matching
     function removeAccents(str) {
@@ -524,12 +546,26 @@
       { en: "Zambia", el: "Ζάμπια (Zambia)" },
       { en: "Zimbabwe", el: "Ζιμπάμπουε (Zimbabwe)" }
     ];
-    
+
+    const SEPARATOR_TEXT = "------------------------";
+
+    // Προσωρινή αποθήκευση (caching) αναφορών DOM ώστε να μη γίνονται επαναλαμβανόμενα lookups
+    const checkinForm = document.getElementById('checkinForm');
+    const appTitle = document.getElementById('app-title');
+    const labelGuests = document.getElementById('label-guests');
+    const labelCountry = document.getElementById('label-country');
+    const btnSubmit = document.getElementById('btn-submit');
+    const msgThanks = document.getElementById('msg-thanks');
+    const msgReset = document.getElementById('msg-reset');
+    const btnEn = document.getElementById('btn-en');
+    const btnEl = document.getElementById('btn-el');
+    const messageBox = document.getElementById('messageBox');
+    const messageText = document.getElementById('messageText');
     const countryInput = document.getElementById('country');
     const customCountryList = document.getElementById('customCountryList');
-    
-    // Guest counter logic for the + and - buttons
     const guestInput = document.getElementById('guests');
+
+    // Guest counter logic for the + and - buttons
     document.getElementById('btnMinus').addEventListener('click', () => {
       let val = parseInt(guestInput.value) || 0;
       if (val > 1) guestInput.value = val - 1;
@@ -544,23 +580,53 @@
       if (val > 50) guestInput.value = 50;
     });
 
+    // Προϋπολογισμός ταξινομημένων λιστών, normalized όρων αναζήτησης & O(1) χάρτη αντιστοίχισης
+    const greeceObj = countriesData.find(c => c.en.startsWith("Greece"));
+    const otherCountries = countriesData.filter(c => c !== greeceObj);
+    const countryLookup = new Map();
+    countriesData.forEach(c => {
+      const shortEn = c.en.split(' (')[0];
+      countryLookup.set(c.en, shortEn);
+      countryLookup.set(c.el, shortEn);
+    });
+
+    function buildSortedLangList(lang) {
+      const collator = new Intl.Collator(lang);
+      const list = otherCountries
+        .map(c => ({ label: c[lang], search: removeAccents(c[lang]) }))
+        .sort((a, b) => collator.compare(a.label, b.label));
+      if (greeceObj) {
+        list.unshift({ label: greeceObj[lang], search: removeAccents(greeceObj[lang]) });
+      }
+      return list;
+    }
+
+    const countriesByLang = {
+      en: buildSortedLangList('en'),
+      el: buildSortedLangList('el')
+    };
+
+    let cachedListItems = [];
+    let renderedLang = null;
+    let lastFilter = '';
+
     // Language and Dropdown Rendering Logic
     function setLanguage(lang) {
+      // Αποφυγή περιττής ανακατασκευής DOM αν πατηθεί ξανά η ήδη ενεργή γλώσσα
+      if (lang === renderedLang) return;
       currentLang = lang;
-      
+      renderedLang = lang;
+
       // 1. Update UI Text
-      document.getElementById('app-title').textContent = dictionary[lang].title;
-      document.getElementById('label-guests').textContent = dictionary[lang].guests;
-      document.getElementById('label-country').textContent = dictionary[lang].country;
-      document.getElementById('country').placeholder = dictionary[lang].placeholder;
-      document.getElementById('btn-submit').textContent = dictionary[lang].submit;
-      document.getElementById('msg-thanks').textContent = dictionary[lang].thanks;
-      document.getElementById('msg-reset').textContent = dictionary[lang].reset;
+      appTitle.textContent = dictionary[lang].title;
+      labelGuests.textContent = dictionary[lang].guests;
+      labelCountry.textContent = dictionary[lang].country;
+      countryInput.placeholder = dictionary[lang].placeholder;
+      btnSubmit.textContent = dictionary[lang].submit;
+      msgThanks.textContent = dictionary[lang].thanks;
+      msgReset.textContent = dictionary[lang].reset;
 
       // 2. Update Toggle Button Styles
-      const btnEn = document.getElementById('btn-en');
-      const btnEl = document.getElementById('btn-el');
-      
       if (lang === 'en') {
         btnEn.className = "px-5 py-2 rounded-full text-sm font-semibold transition-colors bg-white text-blue-900 shadow-sm";
         btnEl.className = "px-5 py-2 rounded-full text-sm font-semibold transition-colors text-blue-100 hover:text-white hover:bg-blue-700/50";
@@ -568,70 +634,60 @@
         btnEl.className = "px-5 py-2 rounded-full text-sm font-semibold transition-colors bg-white text-blue-900 shadow-sm";
         btnEn.className = "px-5 py-2 rounded-full text-sm font-semibold transition-colors text-blue-100 hover:text-white hover:bg-blue-700/50";
       }
-      
+
       document.documentElement.lang = lang;
 
-      // 3. Build Sorted Custom Country List with Greece Pinned
-      customCountryList.innerHTML = '';
-      countryInput.value = ''; // Clear input to prevent mismatched languages
-      
-      // Find Greece and isolate the rest
-      const greeceObj = countriesData.find(c => c.en.startsWith("Greece"));
-      const restOfCountries = countriesData.filter(c => c !== greeceObj);
-      
-      // Sort the remaining countries alphabetically based on the selected language
-      restOfCountries.sort((a, b) => a[lang].localeCompare(b[lang], lang));
-      
-      // Helper function to create list items
-      function createListItem(text, isSeparator = false) {
-        const li = document.createElement('li');
-        li.textContent = text;
-        if (isSeparator) {
-          li.className = "px-4 py-2 text-slate-400 bg-slate-100 cursor-default text-center text-sm font-semibold pointer-events-none";
-        } else {
-          li.className = "px-4 py-3 hover:bg-blue-50 active:bg-blue-100 cursor-pointer text-slate-800 transition-colors border-b border-slate-100 last:border-0";
-          // Use mousedown instead of click to prevent input blur from hiding the list first
-          li.addEventListener('mousedown', function(e) {
-            e.preventDefault(); 
-            countryInput.value = text;
-            customCountryList.classList.add('hidden');
-          });
-        }
-        return li;
-      }
+      // 3. Build Sorted Custom Country List with Greece Pinned via DocumentFragment
+      countryInput.value = '';
+      const fragment = document.createDocumentFragment();
+      cachedListItems = [];
 
-      // Pin Greece to the top
-      if (greeceObj) {
-        customCountryList.appendChild(createListItem(greeceObj[lang]));
-      }
-      
-      // Add Visual Separator
-      customCountryList.appendChild(createListItem("------------------------", true));
-      
-      // Append the rest of the alphabetically sorted countries
-      restOfCountries.forEach(country => {
-        customCountryList.appendChild(createListItem(country[lang]));
+      countriesByLang[lang].forEach((country, idx) => {
+        const li = document.createElement('li');
+        li.textContent = country.label;
+        li.dataset.value = country.label;
+        li.setAttribute('role', 'option');
+        li.className = "px-4 py-3 hover:bg-blue-50 active:bg-blue-100 cursor-pointer text-slate-800 transition-colors border-b border-slate-100 last:border-0";
+        fragment.appendChild(li);
+        cachedListItems.push({ el: li, search: country.search, isSeparator: false, visible: true });
+
+        if (idx === 0 && greeceObj) {
+          const sep = document.createElement('li');
+          sep.textContent = SEPARATOR_TEXT;
+          sep.setAttribute('aria-hidden', 'true');
+          sep.className = "px-4 py-2 text-slate-400 bg-slate-100 cursor-default text-center text-sm font-semibold pointer-events-none";
+          fragment.appendChild(sep);
+          cachedListItems.push({ el: sep, search: '', isSeparator: true, visible: true });
+        }
       });
+
+      customCountryList.replaceChildren(fragment);
+      lastFilter = '';
     }
 
-    // --- Search & Filter Logic with Accent/Toneless Support ---
-    
+    // Ένας μόνο listener (event delegation) αντί για 197 ξεχωριστούς listeners ανά αλλαγή γλώσσας
+    customCountryList.addEventListener('mousedown', (e) => {
+      const li = e.target.closest('li[data-value]');
+      if (!li) return;
+      e.preventDefault();
+      countryInput.value = li.dataset.value;
+      customCountryList.classList.add('hidden');
+    });
+
+    // --- Search & Filter Logic with Pre-normalized Strings ---
     function filterList() {
-      const filter = removeAccents(countryInput.value);
-      const items = customCountryList.querySelectorAll('li');
-      
-      items.forEach(item => {
-        if (item.textContent === "------------------------") {
-          item.style.display = filter ? 'none' : 'block'; // Hide separator when typing
-          return;
+      const filter = removeAccents(countryInput.value.trim());
+      if (filter === lastFilter) return;
+      lastFilter = filter;
+
+      for (let i = 0; i < cachedListItems.length; i++) {
+        const item = cachedListItems[i];
+        const shouldShow = item.isSeparator ? !filter : item.search.includes(filter);
+        if (shouldShow !== item.visible) {
+          item.visible = shouldShow;
+          item.el.style.display = shouldShow ? 'block' : 'none';
         }
-        const itemTextNormalized = removeAccents(item.textContent);
-        if (itemTextNormalized.includes(filter)) {
-          item.style.display = 'block';
-        } else {
-          item.style.display = 'none';
-        }
-      });
+      }
     }
 
     countryInput.addEventListener('focus', () => {
@@ -652,8 +708,8 @@
     setLanguage('en');
 
     // Attach event listeners to the language buttons
-    document.getElementById('btn-en').addEventListener('click', () => setLanguage('en'));
-    document.getElementById('btn-el').addEventListener('click', () => setLanguage('el'));
+    btnEn.addEventListener('click', () => setLanguage('en'));
+    btnEl.addEventListener('click', () => setLanguage('el'));
 
     // --- 3. Dynamic Web App Manifest & Icons (Single-File PWA Setup) ---
     (function setupWebAppManifest() {
@@ -780,13 +836,18 @@
 
     let activeMuseum = null;
 
-    // Populate museum dropdown options
+    // Χάρτης αντιστοίχισης για O(1) αναζήτηση μουσείου
+    const museumsBySheet = new Map(museumsData.map(m => [m.sheet, m]));
+
+    // Populate museum dropdown options in a single DOM insertion
+    const museumFragment = document.createDocumentFragment();
     museumsData.forEach(museum => {
       const option = document.createElement('option');
       option.value = museum.sheet;
       option.textContent = museum.name;
-      museumSelect.appendChild(option);
+      museumFragment.appendChild(option);
     });
+    museumSelect.appendChild(museumFragment);
 
     function showSetupError(message) {
       setupError.textContent = message;
@@ -866,7 +927,7 @@
         return;
       }
 
-      const matchedMuseum = museumsData.find(m => m.sheet === selectedSheet);
+      const matchedMuseum = museumsBySheet.get(selectedSheet);
       const enteredCode = museumCodeInput.value.trim();
 
       if (!enteredCode) {
@@ -897,7 +958,7 @@
     // Restore venue only within the current app session (asks again on every fresh launch)
     try {
       const savedSheet = sessionStorage.getItem('activeMuseumSheet');
-      const restoredMuseum = savedSheet ? museumsData.find(m => m.sheet === savedSheet) : null;
+      const restoredMuseum = savedSheet ? museumsBySheet.get(savedSheet) : null;
       if (restoredMuseum) {
         activateMuseum(restoredMuseum);
       } else {
@@ -908,7 +969,11 @@
     }
 
     // Form Submission Logic (Instant UI + Reliable Google Sheets Sync)
-    document.getElementById('checkinForm').addEventListener('submit', function(event) {
+    const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbys_2SitFtvWBAbfK5ZjmLmxIfAerCTGNxybcmmufy9R1BwKCZYMf7fi-dzNagzRF2s/exec';
+    let msgShowTimer = null;
+    let msgHideTimer = null;
+
+    checkinForm.addEventListener('submit', function(event) {
       event.preventDefault();
 
       // Safety guard: ensure a museum has been selected before recording
@@ -917,23 +982,18 @@
         return;
       }
 
-      const guests = document.getElementById('guests').value;
-      const country = document.getElementById('country').value;
-      
-      // Prevent submitting if the user somehow selected the separator line
-      if (country === "------------------------") {
+      const guests = guestInput.value;
+      const country = countryInput.value.trim();
+
+      // Prevent submitting empty values or the visual separator line
+      if (!country || country === SEPARATOR_TEXT) {
         countryInput.value = "";
         countryInput.focus();
-        return; 
+        return;
       }
 
-      const matchedCountry = countriesData.find(c => c.en === country || c.el === country);
-      const standardizedCountry = matchedCountry 
-        ? matchedCountry.en.split(' (')[0] 
-        : country.split(' (')[0];
-
-      const messageBox = document.getElementById('messageBox');
-      const scriptURL = 'https://script.google.com/macros/s/AKfycbys_2SitFtvWBAbfK5ZjmLmxIfAerCTGNxybcmmufy9R1BwKCZYMf7fi-dzNagzRF2s/exec';
+      // O(1) lookup for canonical English country name
+      const standardizedCountry = countryLookup.get(country) || country.split(' (')[0];
 
       // Χρήση του επιλεγμένου μουσείου (Momus1–Momus6) και του μοναδικού του κωδικού
       const formData = new FormData();
@@ -942,29 +1002,114 @@
       formData.append('museum', activeMuseum.sheet);
       formData.append('key', activeMuseum.code);
 
-      // 1. Εμφάνιση του μηνύματος επιτυχίας ΑΜΕΣΩΣ στην οθόνη (μηδενική αναμονή)
-      document.getElementById('messageText').innerText = dictionary[currentLang].success(guests, country);
+      // 1. Εμφάνιση του μηνύματος επιτυχίας ΑΜΕΣΩΣ στην οθόνη (textContent αποφεύγει layout reflow)
+      clearTimeout(msgShowTimer);
+      clearTimeout(msgHideTimer);
+      messageText.textContent = dictionary[currentLang].success(guests, country);
       messageBox.style.display = 'flex';
-      void messageBox.offsetWidth; 
+      void messageBox.offsetWidth;
       messageBox.classList.add('show');
 
       // 2. Άμεσο Reset της φόρμας για τον επόμενο επισκέπτη
-      document.getElementById('checkinForm').reset();
+      checkinForm.reset();
       guestInput.value = 1;
 
       // 3. Αποστολή στο Google Sheet στο παρασκήνιο με την δοκιμασμένη μέθοδο fetch
-      fetch(scriptURL, { method: 'POST', body: formData })
+      fetch(SCRIPT_URL, { method: 'POST', body: formData })
         .catch(error => {
           console.error('Background Sync Error:', error);
         });
 
-      // 4. Κλείσιμο του μηνύματος μετά από 2 δευτερόλεπτα
-      setTimeout(() => {
+      // 4. Κλείσιμο του μηνύματος μετά από 2 δευτερόλεπτα (χωρίς auto-focus για να μην ανοίγει το πληκτρολόγιο στο tablet)
+      msgShowTimer = setTimeout(() => {
         messageBox.classList.remove('show');
-        setTimeout(() => { messageBox.style.display = 'none'; }, 300);
-        guestInput.focus();
+        msgHideTimer = setTimeout(() => { messageBox.style.display = 'none'; }, 300);
       }, 2000);
     });
+
+    // --- 5. Screen Wake Lock (Διατήρηση οθόνης ενεργής για λειτουργία Kiosk) ---
+    (function setupScreenWakeLock() {
+      // Έλεγχος υποστήριξης του Screen Wake Lock API (απαιτεί HTTPS ή localhost)
+      if (!('wakeLock' in navigator) || !navigator.wakeLock) {
+        return;
+      }
+
+      let wakeLockSentinel = null;
+      let wakeLockInFlight = false;
+      let wakeLockBlocked = false;
+      let hasUserGesture = false;
+      let lastRetryFailureAt = 0;
+      const RETRY_COOLDOWN_MS = 30000;
+
+      /**
+       * Ζητά κλείδωμα οθόνης ώστε να μη σβήνει το tablet όσο είναι ανοιχτή η εφαρμογή.
+       * @param {boolean} [fromGesture=false] - Αν η κλήση προήλθε από αλληλεπίδραση χρήστη.
+       */
+      async function requestWakeLock(fromGesture = false) {
+        if (wakeLockBlocked || wakeLockInFlight || wakeLockSentinel) return;
+        if (document.visibilityState !== 'visible') return;
+
+        // Αποφυγή συνεχόμενων αποτυχημένων αιτημάτων (π.χ. σε λειτουργία εξοικονόμησης μπαταρίας)
+        if (fromGesture && hasUserGesture && (Date.now() - lastRetryFailureAt < RETRY_COOLDOWN_MS)) {
+          return;
+        }
+        if (fromGesture) hasUserGesture = true;
+
+        wakeLockInFlight = true;
+        try {
+          const sentinel = await navigator.wakeLock.request('screen');
+
+          // Αν η καρτέλα κρύφτηκε όσο εκκρεμούσε το αίτημα, αποδέσμευση άμεσα
+          if (document.visibilityState !== 'visible') {
+            await sentinel.release().catch(() => {});
+            return;
+          }
+
+          wakeLockSentinel = sentinel;
+          lastRetryFailureAt = 0;
+
+          // Όταν το σύστημα αποδεσμεύσει το wake lock, καθαρίζουμε την αναφορά
+          // ώστε να ζητηθεί ξανά στην επόμενη επιστροφή ή αλληλεπίδραση
+          sentinel.addEventListener('release', () => {
+            if (wakeLockSentinel === sentinel) {
+              wakeLockSentinel = null;
+            }
+          });
+        } catch (err) {
+          // Μόνιμος αποκλεισμός από πολιτική ασφαλείας (π.χ. μη επιτρεπόμενο iframe/origin)
+          if (err && err.name === 'SecurityError') {
+            wakeLockBlocked = true;
+          } else if (fromGesture) {
+            lastRetryFailureAt = Date.now();
+          }
+          console.warn('Wake Lock request skipped:', err);
+        } finally {
+          wakeLockInFlight = false;
+        }
+      }
+
+      // Άμεση ενεργοποίηση κατά την εκκίνηση της εφαρμογής
+      requestWakeLock(false);
+
+      // Επαναφορά του wake lock όταν η εφαρμογή επιστρέφει στο προσκήνιο ή ξυπνάει η οθόνη
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          lastRetryFailureAt = 0;
+          requestWakeLock(false);
+        }
+      });
+
+      window.addEventListener('pageshow', () => {
+        if (document.visibilityState === 'visible') {
+          requestWakeLock(false);
+        }
+      });
+
+      // Εφεδρική ενεργοποίηση στο άγγιγμα αν ο browser απαιτεί user gesture
+      document.addEventListener('pointerdown', () => {
+        requestWakeLock(true);
+      }, { passive: true });
+    })();
   </script>
 </body>
 </html>
