@@ -3,14 +3,19 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <meta name="app-version" content="2026.12.18.3">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#2563eb">
   <meta name="application-name" content="MOMus Check-In">
   <meta name="apple-mobile-web-app-title" content="Check-In">
-  <link rel="manifest" id="app-manifest">
-  <link rel="apple-touch-icon" id="apple-touch-icon">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon-maskable.svg">
   <link rel="preconnect" href="https://script.google.com">
   <title>MOMus Check-In</title>
   <script src="https://cdn.tailwindcss.com"></script>
@@ -160,6 +165,21 @@
           </button>
         </div>
 
+        <!-- Staff-only Update / Force Refresh (No reinstall needed, preserves localStorage lock) -->
+        <div class="space-y-1.5 pt-1 border-t border-slate-100">
+          <button
+            type="button"
+            id="btnRefreshApp"
+            class="w-full flex items-center justify-center gap-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-medium py-2.5 rounded-xl transition-colors text-xs"
+          >
+            <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+            </svg>
+            Έλεγχος &amp; Ανανέωση Έκδοσης
+          </button>
+          <p id="refreshStatus" class="hidden text-xs text-slate-500 text-center"></p>
+        </div>
+
         <!-- Staff-only Kiosk Lock Note (Never visible to visitors during check-in) -->
         <p class="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-center leading-relaxed">
           Η συσκευή παραμένει κλειδωμένη σε αυτόν τον χώρο και μετά από refresh. Για αλλαγή, πατήστε <strong class="text-slate-700">5 γρήγορες φορές</strong> στο όνομα του μουσείου.
@@ -181,6 +201,8 @@
         <p id="iosInstallHint" class="hidden text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-center leading-relaxed">
           Για εγκατάσταση σε iPhone/iPad: πατήστε <strong class="text-slate-700">Κοινή χρήση</strong> και μετά <strong class="text-slate-700">Προσθήκη στην Οθόνη Αφετηρίας</strong>.
         </p>
+
+        <p id="appVersionLabel" class="text-[11px] text-slate-400 text-center"></p>
 
       </form>
     </div>
@@ -789,67 +811,11 @@
     btnEn.addEventListener('click', () => setLanguage('en'));
     btnEl.addEventListener('click', () => setLanguage('el'));
 
-    // --- 3. Dynamic Web App Manifest & Icons (Single-File PWA Setup) ---
-    (function setupWebAppManifest() {
+    // --- 3. Static PWA Helpers (manifest.json & icons φορτώνονται στατικά από το <head>) ---
+    (function setupInstallHint() {
       try {
-        // Inline SVG museum icon (rounded corners for purpose: "any", no base64)
-        const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">` +
-          `<rect width="512" height="512" rx="108" fill="#2563eb"/>` +
-          `<path d="M96 212L256 116l160 96H96zm32 32h40v124h-40V244zm108 0h40v124h-40V244zm108 0h40v124h-40V244zM96 384h320v32H96v-32z" fill="#ffffff"/>` +
-          `</svg>`;
-        // Full-bleed square SVG with emblem scaled inside the 80% safe zone for Android adaptive masks & iOS
-        const maskableSvgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">` +
-          `<rect width="512" height="512" fill="#2563eb"/>` +
-          `<g transform="translate(256 256) scale(0.68) translate(-256 -256)">` +
-          `<path d="M96 212L256 116l160 96H96zm32 32h40v124h-40V244zm108 0h40v124h-40V244zm108 0h40v124h-40V244zM96 384h320v32H96v-32z" fill="#ffffff"/>` +
-          `</g></svg>`;
-        const iconUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgIcon)}`;
-        const maskableIconUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(maskableSvgIcon)}`;
-
-        const appleIconLink = document.getElementById('apple-touch-icon');
-        if (appleIconLink) appleIconLink.href = maskableIconUrl;
-
-        const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
-        const baseUrl = isHttp ? `${window.location.origin}${window.location.pathname}` : '.';
-        const scopeUrl = isHttp
-          ? `${window.location.origin}${window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1)}`
-          : '.';
-
-        const manifestData = {
-          id: baseUrl,
-          name: "MOMus Visitor Check-In",
-          short_name: "Check-In",
-          description: "Εφαρμογή καταγραφής επισκεπτών μουσείων MOMus",
-          lang: "el",
-          start_url: baseUrl,
-          scope: scopeUrl,
-          display: "fullscreen",
-          display_override: ["fullscreen", "standalone"],
-          orientation: "any",
-          background_color: "#f1f5f9",
-          theme_color: "#2563eb",
-          icons: [
-            {
-              src: iconUrl,
-              sizes: "192x192 512x512",
-              type: "image/svg+xml",
-              purpose: "any"
-            },
-            {
-              src: maskableIconUrl,
-              sizes: "192x192 512x512",
-              type: "image/svg+xml",
-              purpose: "maskable"
-            }
-          ]
-        };
-
-        const manifestUrl = `data:application/manifest+json;charset=utf-8,${encodeURIComponent(JSON.stringify(manifestData))}`;
-        const manifestLink = document.getElementById('app-manifest');
-        if (manifestLink) manifestLink.setAttribute('href', manifestUrl);
-
-        // Show installation guidance on iOS/iPadOS browsers outside standalone/fullscreen mode
-        const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+          (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
         const isStandalone = window.navigator.standalone === true ||
           window.matchMedia('(display-mode: standalone)').matches ||
           window.matchMedia('(display-mode: fullscreen)').matches;
@@ -858,7 +824,29 @@
           iosHint.classList.remove('hidden');
         }
       } catch (err) {
-        console.warn('Manifest initialization skipped:', err);
+        console.warn('Install hint check skipped:', err);
+      }
+    })();
+
+    // --- 3b. Καθαρισμός παλιού Service Worker & Cache Storage (χωρίς να επηρεάζει το localStorage) ---
+    (function cleanupLegacyCaches() {
+      try {
+        if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
+          navigator.serviceWorker.getRegistrations()
+            .then(registrations => {
+              registrations.forEach(reg => reg.unregister().catch(() => {}));
+            })
+            .catch(() => {});
+        }
+        if ('caches' in window && typeof window.caches.keys === 'function') {
+          window.caches.keys()
+            .then(keys => {
+              keys.forEach(key => window.caches.delete(key).catch(() => {}));
+            })
+            .catch(() => {});
+        }
+      } catch (err) {
+        console.warn('Legacy cache cleanup skipped:', err);
       }
     })();
 
@@ -914,6 +902,9 @@
     const setupError = document.getElementById('setupError');
     const btnSetupCancel = document.getElementById('btnSetupCancel');
     const btnResetDevice = document.getElementById('btnResetDevice');
+    const btnRefreshApp = document.getElementById('btnRefreshApp');
+    const refreshStatus = document.getElementById('refreshStatus');
+    const appVersionLabel = document.getElementById('appVersionLabel');
     const toggleCodeVisibility = document.getElementById('toggleCodeVisibility');
     const eyeIconShow = document.getElementById('eyeIconShow');
     const eyeIconHide = document.getElementById('eyeIconHide');
@@ -943,6 +934,12 @@
     let unlockCooldownUntil = 0;
     let resetConfirmArmed = false;
     let resetConfirmTimer = null;
+
+    // Εμφάνιση έκδοσης μόνο στην οθόνη ρυθμίσεων προσωπικού
+    const appVersionMeta = document.querySelector('meta[name="app-version"]');
+    if (appVersionLabel && appVersionMeta) {
+      appVersionLabel.textContent = `Έκδοση: ${appVersionMeta.content}`;
+    }
 
     // Χάρτης αντιστοίχισης για O(1) αναζήτηση μουσείου
     const museumsBySheet = new Map(museumsData.map(m => [m.sheet, m]));
@@ -983,6 +980,13 @@
     function clearUnlockError() {
       unlockError.textContent = '';
       unlockError.classList.add('hidden');
+    }
+
+    function resetRefreshState() {
+      refreshStatus.textContent = '';
+      refreshStatus.classList.add('hidden');
+      btnRefreshApp.disabled = false;
+      btnRefreshApp.classList.remove('opacity-60', 'cursor-not-allowed');
     }
 
     function disarmResetConfirm() {
@@ -1032,6 +1036,7 @@
       badgeTapCount = 0;
       clearTimeout(badgeTapResetTimer);
       disarmResetConfirm();
+      resetRefreshState();
       closeUnlockModal();
       // Μόνιμη αποθήκευση στο localStorage ώστε να αντέχει σε refresh και επανεκκινήσεις
       try {
@@ -1050,6 +1055,7 @@
       closeUnlockModal();
       clearSetupError();
       disarmResetConfirm();
+      resetRefreshState();
       museumSelect.value = '';
       museumCodeInput.value = '';
       museumCodeInput.type = 'password';
@@ -1066,6 +1072,42 @@
       checkinApp.classList.add('hidden');
       setupOverlay.classList.remove('hidden');
     }
+
+    // Staff-only forced refresh: παρακάμπτει το HTTP cache του GitHub Pages χωρίς να χαθεί το κλείδωμα
+    btnRefreshApp.addEventListener('click', async () => {
+      const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+      if (!isHttp) {
+        window.location.reload();
+        return;
+      }
+
+      const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+      btnRefreshApp.disabled = true;
+      btnRefreshApp.classList.add('opacity-60', 'cursor-not-allowed');
+      refreshStatus.textContent = 'Έλεγχος για νέα έκδοση...';
+      refreshStatus.className = 'text-xs text-slate-500 text-center';
+      refreshStatus.classList.remove('hidden');
+
+      try {
+        if ('caches' in window && typeof window.caches.keys === 'function') {
+          const keys = await window.caches.keys();
+          await Promise.all(keys.map(key => window.caches.delete(key).catch(() => {})));
+        }
+        const res = await fetch(cleanUrl, { cache: 'reload' });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        await res.text();
+        await fetch('./manifest.json', { cache: 'reload' }).catch(() => {});
+        window.location.replace(cleanUrl);
+      } catch (err) {
+        console.warn('Manual refresh failed:', err);
+        refreshStatus.textContent = 'Δεν ήταν δυνατή η σύνδεση. Ελέγξτε το Wi-Fi και δοκιμάστε ξανά.';
+        refreshStatus.className = 'text-xs text-red-600 text-center';
+        btnRefreshApp.disabled = false;
+        btnRefreshApp.classList.remove('opacity-60', 'cursor-not-allowed');
+      }
+    });
 
     // Reveal the code input immediately after a museum is chosen
     museumSelect.addEventListener('change', () => {
@@ -1125,6 +1167,7 @@
     btnSetupCancel.addEventListener('click', () => {
       if (activeMuseum) {
         disarmResetConfirm();
+        resetRefreshState();
         setupOverlay.classList.add('hidden');
         checkinApp.classList.remove('hidden');
       }
