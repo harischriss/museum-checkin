@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <meta name="app-version" content="2026.12.22.3">
+  <meta name="app-version" content="2026.12.22.4">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -65,6 +65,26 @@
     }
     .animate-shake {
       animation: shake 0.35s ease-in-out;
+    }
+    /* Διάταξη για tablet σε κατακόρυφο προσανατολισμό (π.χ. Lenovo 10.1"): μεγαλύτερα στοιχεία αφής
+       και κάρτα ψηλά, ώστε η λίστα χωρών να έχει χώρο πάνω από το πληκτρολόγιο.
+       Με βάση το πλάτος και όχι το orientation, που μπορεί να αλλάξει όταν ανοίγει το πληκτρολόγιο. */
+    @media (min-width: 600px) and (max-width: 1000px) {
+      #checkinApp { max-width: 720px; align-self: flex-start; margin-top: 3vh; }
+      #checkinApp header { padding: 20px 32px 24px; }
+      #activeMuseumLabel { font-size: clamp(16px, 2.3vw, 18px); }
+      #app-title { font-size: clamp(22px, 3.6vw, 30px); line-height: 1.2; }
+      #btn-el, #btn-en { font-size: 17px; padding: 10px clamp(16px, 2.7vw, 24px); }
+      #checkinForm { padding: 36px 32px 40px; }
+      #checkinForm > * + * { margin-top: 32px; }
+      #label-guests, #label-country { font-size: 20px; }
+      #btnMinus, #btnPlus { width: 80px; height: 80px; font-size: 40px; }
+      #guests { width: 140px; height: 80px; font-size: 40px; }
+      #countryError { font-size: 18px; }
+      #country { font-size: 20px; padding: 20px; }
+      #customCountryList { max-height: 320px; }
+      #customCountryList li { font-size: 20px; padding: 14px 20px; }
+      #btn-submit { font-size: 24px; padding: 22px; }
     }
   </style>
 </head>
@@ -289,14 +309,14 @@
 
       <!-- App Header with Active Venue & Language Toggle (No visible switch button for visitors) -->
       <header class="bg-blue-600 px-6 py-4 sm:px-8 text-white rounded-t-2xl">
-        <!-- 1η γραμμή: λογότυπο αριστερά, όνομα μουσείου δίπλα -->
-        <div class="flex items-center gap-4 mb-3">
+        <!-- 1η γραμμή: λογότυπο αριστερά, όνομα μουσείου δεξιά -->
+        <div class="flex items-center justify-between gap-4 mb-3">
           <!-- Λογότυπο MOMus (αλλάζει με τη γλώσσα, εμφανίζεται σε λευκό χρώμα· κρυφό αν λείπει το αρχείο) -->
           <div id="museumLogoBox" class="hidden shrink-0">
             <img id="museumLogo" alt="" draggable="false" style="filter: brightness(0) invert(1);" class="h-9 w-auto max-w-none select-none pointer-events-none">
           </div>
           <!-- Όνομα μουσείου (Κρυφό ξεκλείδωμα προσωπικού με 5 γρήγορα πατήματα) -->
-          <div id="museumBadge" style="-webkit-touch-callout: none;" class="min-w-0 py-2 select-none">
+          <div id="museumBadge" style="-webkit-touch-callout: none;" class="min-w-0 ml-auto py-2 text-right select-none">
             <span id="activeMuseumLabel" class="block text-sm md:text-base font-semibold leading-tight text-white"></span>
           </div>
         </div>
