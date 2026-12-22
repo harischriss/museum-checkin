@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <meta name="app-version" content="2026.12.18.4">
+  <meta name="app-version" content="2026.12.22.1">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -289,6 +289,11 @@
 
       <!-- App Header with Active Venue & Language Toggle (No visible switch button for visitors) -->
       <header class="bg-blue-600 p-6 text-white rounded-t-2xl">
+        <!-- Λογότυπο μουσείου (αλλάζει με το μουσείο και τη γλώσσα· κρυφό αν λείπει το αρχείο) -->
+        <div id="museumLogoBox" class="hidden bg-white rounded-xl px-5 py-4 mb-4 flex items-center justify-center">
+          <img id="museumLogo" alt="" draggable="false" class="h-16 w-full object-contain select-none pointer-events-none">
+        </div>
+
         <div class="flex items-center justify-center mb-4">
           <!-- Active Museum Badge (Κρυφό ξεκλείδωμα προσωπικού με 5 γρήγορα πατήματα) -->
           <div
@@ -440,6 +445,54 @@
     };
 
     let currentLang = 'en';
+
+    // --- Λογότυπα μουσείων: logos/<φύλλο>-<γλώσσα>.svg ή .png, π.χ. logos/Momus1-el.svg ---
+    const LOGO_EXTENSIONS = ['svg', 'png'];
+    const LOGO_VERSION = document.querySelector('meta[name="app-version"]')?.content || '';
+    const museumLogoBox = document.getElementById('museumLogoBox');
+    const museumLogo = document.getElementById('museumLogo');
+    const logoCache = new Map();
+    let logoMuseum = null;
+
+    function tryLogo(url) {
+      return new Promise(resolve => {
+        const img = new Image();
+        img.onload = () => resolve(url);
+        img.onerror = () => resolve(null);
+        img.src = url;
+      });
+    }
+
+    // Επιστρέφει το URL του λογοτύπου ή null αν δεν υπάρχει αρχείο
+    async function findLogo(sheet, lang) {
+      const key = `${sheet}-${lang}`;
+      if (logoCache.has(key)) return logoCache.get(key);
+      for (const ext of LOGO_EXTENSIONS) {
+        const url = await tryLogo(`./logos/${key}.${ext}?v=${encodeURIComponent(LOGO_VERSION)}`);
+        if (url) {
+          logoCache.set(key, url);
+          return url;
+        }
+      }
+      return null;
+    }
+
+    async function updateMuseumLogo() {
+      const museum = logoMuseum;
+      const lang = currentLang;
+      if (!museum) return;
+      const otherLang = lang === 'el' ? 'en' : 'el';
+      // Αν λείπει το λογότυπο της γλώσσας, χρησιμοποιείται της άλλης
+      const url = await findLogo(museum.sheet, lang) || await findLogo(museum.sheet, otherLang);
+      // Στο μεταξύ άλλαξε μουσείο ή γλώσσα: αγνοείται το παλιό αποτέλεσμα
+      if (museum !== logoMuseum || lang !== currentLang) return;
+      if (url) {
+        museumLogo.src = url;
+        museumLogo.alt = museum.name;
+      }
+      museumLogoBox.classList.toggle('hidden', !url);
+      findLogo(museum.sheet, otherLang); // προφόρτωση για άμεση εναλλαγή
+    }
 
     // Helper function to remove accents/diacritics for search matching
     function removeAccents(str) {
@@ -736,6 +789,7 @@
       }
 
       document.documentElement.lang = lang;
+      updateMuseumLogo();
 
       // 3. Build Sorted Custom Country List with Greece Pinned via DocumentFragment
       countryInput.value = '';
@@ -1098,6 +1152,9 @@
       closeUnlockModal();
       saveLock(museum.sheet, token);
       activeMuseumLabel.textContent = museum.name;
+      museumLogoBox.classList.add('hidden');
+      logoMuseum = museum;
+      updateMuseumLogo();
       setupOverlay.classList.add('hidden');
       checkinApp.classList.remove('hidden');
       clearSetupError();
